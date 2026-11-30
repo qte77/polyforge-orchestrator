@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `.github/dependabot.yml`: weekly Dependabot version updates for npm and GitHub Actions (one
+  grouped PR per ecosystem) with a 7-day cooldown
 - CodeQL workflow (`.github/workflows/codeql.yaml`) scanning `python` on every
   push, weekly and on demand; actions pinned to full commit SHAs.
 - `scripts/estate-status.sh`, `scripts/codefactor-grade.py`: ported the local, unversioned
