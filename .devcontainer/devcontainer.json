@@ -23,6 +23,9 @@
         "github.copilot-chat",
         "github.vscode-github-actions",
         "ms-vscode.makefile-tools",
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-python.debugpy",
         "wakatime.vscode-wakatime"
       ],
       "settings": {
@@ -37,7 +40,8 @@
   "containerEnv": {
     "GH_PAT": "${localEnv:GH_PAT}",
     "WAKATIME_API_KEY": "${localEnv:WAKATIME_API_KEY}",
-    "RTK_TELEMETRY_DISABLED": "1"
+    "RTK_TELEMETRY_DISABLED": "1",
+    "UV_LINK_MODE": "copy"
   },
   "onCreateCommand": "make setup_all",
   "postAttachCommand": "make setup_repos generate_tasks"
