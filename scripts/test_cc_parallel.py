@@ -133,6 +133,15 @@ class CcParallelTest(unittest.TestCase):
             ("--permission-mode", "yolo", "do it", repo),
             ("--preset", "security-pr", "--permission-mode", "acceptEdits", repo),
             ("--preset", "security-pr", "--allowed-tools", "Bash", repo),
+            # ways around the refusal
+            ("--permission-mode=bypassPermissions", "do it", repo),
+            ("--dangerously-skip-permissions", "do it", repo),
+            ("--permission-mode", "BypassPermissions", "do it", repo),
+            ("--permission-mode", "plan", "--permission-mode", "bypassPermissions", "do it", repo),
+            ("--permission-mode", "acceptEdits", "--preset", "security-pr", repo),
+            ("--allowed-tools", "Bash", "--preset", "security-pr", repo),
+            ("--allowed-tools", "--dangerously-skip-permissions", "do it", repo),
+            ("--permission-mode", "--dangerously-skip-permissions", "do it", repo),
         ]
         for args in cases:
             with self.subTest(args=args):
@@ -143,7 +152,8 @@ class CcParallelTest(unittest.TestCase):
     def test_invalid_numbers_start_nothing(self):
         repo = self.repos(1)[0]
         for args in (("--jobs", "0"), ("--jobs", "x"), ("--max-budget-usd", "0"),
-                     ("--max-budget-usd", "0.00"), ("--max-budget-usd", "-1"), ("--max-turns", "0")):
+                     ("--max-budget-usd", "0.00"), ("--max-budget-usd", "-1"), ("--max-turns", "0"),
+                     ("--jobs", "10000"), ("--jobs", "9223372036854775808")):
             with self.subTest(args=args):
                 r = self.run_script(*args, "do it", repo)
                 self.assertNotEqual(r.returncode, 0)

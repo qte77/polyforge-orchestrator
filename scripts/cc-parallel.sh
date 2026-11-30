@@ -7,14 +7,17 @@
 #   --max-turns N          Max agentic turns per repo (default: 10; security presets 15)
 #   --max-budget-usd X     Stop each repo's run once its estimated spend reaches X dollars
 #                          (default: validate 2, security-pr 5, security-all 10, no preset 5)
-#   --jobs N               Run at most N repos at once (default: 2)
-#   --permission-mode M    No preset only: start each run in mode M (default, acceptEdits,
-#                          plan, auto, dontAsk; bypassPermissions is refused)
+#   --jobs N               Run at most N repos at once, 1 to 9999 (default: 2)
+#   --permission-mode M    No preset only: start each run in mode M (default, manual,
+#                          acceptEdits, plan, auto, dontAsk; bypassPermissions is refused)
 #   --allowed-tools T      No preset only: tools that run without a prompt, e.g.
 #                          "Read,Edit,Bash(make test *)"
 #   --output-dir DIR       Directory for result files (default: mktemp)
 #   --preset NAME          Use a predefined prompt+repo combination
 #   --bare                 Pass --bare to each run (see docs/context-hygiene.md)
+#
+# Needs Claude Code v2.1.259 or later: every run passes --permission-prompts none,
+# which older versions reject as an unknown option.
 #
 # Presets:
 #   validate     — Run `make validate` on all repos that have a Makefile
@@ -68,9 +71,11 @@ usage() {
   exit 1
 }
 
+# A value that starts with "-" is refused too: it would reach claude as a flag
+# of its own (e.g. --allowed-tools --dangerously-skip-permissions).
 need_value() {
-  if [[ -z "$2" ]]; then
-    error "$1 needs a value."
+  if [[ -z "$2" || "$2" == -* ]]; then
+    error "$1 needs a value that does not start with '-', got: '$2'"
     exit 1
   fi
 }
@@ -232,8 +237,9 @@ if [[ ! "$MAX_TURNS" =~ ^[1-9][0-9]*$ ]]; then
   error "--max-turns needs a whole number of 1 or more, got: '$MAX_TURNS'"
   exit 1
 fi
-if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
-  error "--jobs needs a whole number of 1 or more, got: '$JOBS'"
+# At most 4 digits: a longer number can overflow bash arithmetic and stall the job loop.
+if [[ ! "$JOBS" =~ ^[1-9][0-9]{0,3}$ ]]; then
+  error "--jobs needs a whole number from 1 to 9999, got: '$JOBS'"
   exit 1
 fi
 if [[ ! "$MAX_BUDGET_USD" =~ ^[0-9]+(\.[0-9]+)?$ || "$MAX_BUDGET_USD" =~ ^[0.]+$ ]]; then

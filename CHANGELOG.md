@@ -54,8 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--jobs N` (default 2) runs at most N repos at once, so parallel installs can't fill a small disk.
   Without a preset, `--permission-mode` and `--allowed-tools` pass a permission setup through
   (`bypassPermissions` is refused; presets keep their own flags and reject both options). Every
-  run gets `--permission-prompts none`, so a call that would prompt is denied and not retried.
-  `scripts/test_cc_parallel.py` runs the script against a stub `claude`. Refs #92.
+  run gets `--permission-prompts none`, so a call that would prompt is denied and not retried;
+  this needs Claude Code v2.1.259 or later. An option value that starts with `-` is refused, so
+  it can't reach the CLI as a flag of its own. `scripts/test_cc_parallel.py` runs the script
+  against a stub `claude`. Refs #92.
 
 - `.github/dependabot.yml`: weekly Dependabot version updates for npm and GitHub Actions (one
   grouped PR per ecosystem) with a 7-day cooldown
