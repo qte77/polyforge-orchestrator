@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scripts/cc-parallel.sh`: a failed run no longer stops the script before the remaining runs are
+  collected (`((FAILURES++))` returned 1 under `set -e` on the first failure). `--max-turns` now
+  applies to the security presets too, which overwrote it with 15. The run total adds costs with
+  `jq` instead of `bc`, which the devcontainer lacks, so it no longer stays at 0. `--max-turns` is
+  kept: it is in the CLI reference (print mode only), though not in `claude --help`. Refs #92.
+
 - `scripts/cc-parallel.sh` reads the run cost from `.total_cost_usd`, the field `claude -p
   --output-format json` emits, so the per-repo cost and run total populate; the contributions schema
   description no longer mentions a `--resume` option the script doesn't have. Refs #92.
@@ -42,6 +48,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#70, PR #95).
 
 ### Added
+
+- `scripts/cc-parallel.sh` options for unattended runs. `--max-budget-usd X` passes the CLI's
+  spend cap to each run (defaults: `validate` 2, `security-pr` 5, `security-all` 10, no preset 5).
+  `--jobs N` (default 2) runs at most N repos at once, so parallel installs can't fill a small disk.
+  Without a preset, `--permission-mode` and `--allowed-tools` pass a permission setup through
+  (`bypassPermissions` is refused; presets keep their own flags and reject both options). Every
+  run gets `--permission-prompts none`, so a call that would prompt is denied and not retried;
+  this needs Claude Code v2.1.259 or later. An option value that starts with `-` is refused, so
+  it can't reach the CLI as a flag of its own. `scripts/test_cc_parallel.py` runs the script
+  against a stub `claude`. Refs #92.
 
 - `scripts/estate-status.sh` checks each open Dependabot alert against the default branch's
   `uv.lock` (new helper `scripts/dependabot_fixed.py`, stdlib only). An alert whose package the
