@@ -7,11 +7,19 @@ polyforge uses two lifecycle hooks in `devcontainer.json`:
 - **`onCreateCommand`** (`make setup_all`) — installs shared
   tooling, clones repos, generates workspace file. Runs once
   on container creation.
-- **`postAttachCommand`** (`make setup_repos`) — runs each
-  repo's `onCreateCommand` + `postCreateCommand` from their
-  own `devcontainer.json` inside the host container. This is
-  needed because multi-root workspaces only execute the host
-  container's devcontainer lifecycle, not the workspace folders'.
+- **`postAttachCommand`** (`make setup_repos`) — runs
+  `make setup` in each repo of `config/repos.conf`, inside the
+  host container. This is needed because multi-root workspaces
+  only execute the host container's devcontainer lifecycle, not
+  the workspace folders'. While repos move off their own
+  devcontainers (#116), a repo without a `setup` target falls
+  back to the `onCreateCommand` + `postCreateCommand` of its
+  `devcontainer.json`; a repo with neither gets a warning.
+
+A repo's `setup` target runs on every attach, so it must be
+idempotent, non-interactive and need no sudo; large optional
+installs (browsers, OCR, models) stay in their own targets. A
+failing `setup` warns and the next repo runs.
 
 Terminal tasks (`runOn: folderOpen`) in `workspace.code-workspace`
 auto-open a shell per repo. Controlled by the
@@ -227,8 +235,9 @@ Unsetting the env vars falls through to *that* token, not to nothing.
 It's also not a container
 isolation boundary: the credential still sits on disk regardless of
 what's unset for one command, so any code executing in this same
-container (e.g. a `postCreateCommand` from untrusted repo content
-pulled into this workspace) can read it directly. Use this escape
+container (e.g. a repo's `make setup` target, run by `make setup_repos`,
+from untrusted repo content pulled into this workspace) can read it
+directly. Use this escape
 hatch only to dodge third-party tooling conflicts, never to get a
 lower-privilege credential — for that, see "Contributing to
 external/untrusted repos" below.
@@ -275,9 +284,10 @@ instead:
    only the `GITHUB_TOKEN`-sourced auth, `ghu_*` prefix, and no
    `hosts.yml` entry. If anything else appears, stop and investigate
    before touching git.
-5. Skim the fork's own `.devcontainer/devcontainer.json` and
-   `postCreateCommand`/`onCreateCommand` before letting them run — it's
-   still untrusted code with a real (if narrow) token available to it.
+5. Skim the fork's `make setup` target and any
+   `.devcontainer/devcontainer.json` lifecycle commands before letting
+   them run — it's still untrusted code with a real (if narrow)
+   token available to it.
 6. Push to the fork with the default token — that works. Open the PR
    against upstream **via the browser**, not `gh pr create`: the
    default token can't create PRs cross-repo (needs
@@ -331,10 +341,10 @@ git config --local commit.template ""               # disable template for this 
 
 Setting local to empty string is required to actually disable; plain `--unset` only removes the local key, which causes the global value to resurface.
 
-A `.devcontainer/devcontainer.json` `postCreateCommand` is the natural place for repos that want this automatic on rebuild:
+A repo's `setup` target (run by `make setup_repos` on every attach) is the natural place for repos that want this automatic:
 
-```json
-"postCreateCommand": "[ -f .gitmessage ] && git config --local commit.template .gitmessage || true"
+```make
+setup: ; [ -f .gitmessage ] && git config --local commit.template .gitmessage || true
 ```
 
 ## Reset / rebuild scope
