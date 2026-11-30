@@ -19,7 +19,14 @@ polyforge uses two lifecycle hooks in `devcontainer.json`:
 A repo's `setup` target runs on every attach, so it must be
 idempotent, non-interactive and need no sudo; large optional
 installs (browsers, OCR, models) stay in their own targets. A
-failing `setup` warns and the next repo runs.
+failing `setup` warns and the next repo runs. Declare it
+`.PHONY: setup`, so a file or directory named `setup` in the repo
+can't make it look up to date and skip it.
+
+`make setup_uv` runs from `onCreateCommand` only, so an existing
+container gets uv by a rebuild (which also applies
+`UV_LINK_MODE=copy` from `containerEnv`) or by running
+`make setup_uv` by hand.
 
 Terminal tasks (`runOn: folderOpen`) in `workspace.code-workspace`
 auto-open a shell per repo. Controlled by the

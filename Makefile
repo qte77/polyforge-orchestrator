@@ -84,9 +84,8 @@ setup_uv:  ## Install uv to ~/.local/bin, no sudo (repos' `make setup` uses it)
 	set -o pipefail
 	if command -v uv > /dev/null 2>&1; then info "uv already installed: $$(uv --version)"; \
 	else \
-		info "Installing uv to $(UV_INSTALL_DIR) (trying latest, fallback to v$(UV_VERSION))..."; \
-		{ curl -LsSf https://astral.sh/uv/install.sh | UV_INSTALL_DIR="$(UV_INSTALL_DIR)" sh \
-			|| curl -LsSf "https://astral.sh/uv/$(UV_VERSION)/install.sh" | UV_INSTALL_DIR="$(UV_INSTALL_DIR)" sh; } \
+		info "Installing uv v$(UV_VERSION) to $(UV_INSTALL_DIR)..."; \
+		curl -LsSf "https://astral.sh/uv/$(UV_VERSION)/install.sh" | UV_INSTALL_DIR="$(UV_INSTALL_DIR)" sh \
 			|| warn "uv install failed, skipping"; \
 	fi
 	command -v uv > /dev/null 2>&1 && success "uv version: $$(uv --version)" || true
@@ -140,7 +139,10 @@ setup_repos:  ## Run each repo's `make setup` (devcontainer.json commands as fal
 	# `make -C <repo> setup` when the repo's Makefile has a `setup` target, else
 	# (transition, #116) the onCreateCommand and postCreateCommand from its
 	# .devcontainer/devcontainer.json. A repo with neither gets a warning.
-	# Failures are non-fatal.
+	# Failures are non-fatal. The child is plain `make`, not the MAKE variable:
+	# make runs any recipe line that references MAKE even under `-n`, and with
+	# .ONESHELL that would run this whole loop, devcontainer commands included,
+	# on a dry run. (Comment lines here are part of the recipe, so they count too.)
 	$(_src_colors)
 	source scripts/load-workspace-repos.sh
 	for repo in "$${REPOS[@]:1}"; do \
@@ -148,7 +150,7 @@ setup_repos:  ## Run each repo's `make setup` (devcontainer.json commands as fal
 		if [[ ! -d "$$repo" ]]; then warn "$$name: not cloned, skipping"; continue; fi; \
 		if grep -qE '^setup[[:space:]]*:([^=]|$$)' "$$repo/Makefile" 2>/dev/null; then \
 			info "$$name: running make setup..."; \
-			$(MAKE) --no-print-directory -C "$$repo" setup \
+			make --no-print-directory -C "$$repo" setup \
 				&& success "$$name: setup complete" \
 				|| warn "$$name: setup failed, continuing"; \
 			continue; \

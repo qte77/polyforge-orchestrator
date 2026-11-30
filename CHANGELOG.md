@@ -110,8 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.devcontainer/devcontainer.json` until the per-repo devcontainers are retired; a repo with
   neither, or one that isn't cloned, now gets a warning instead of being skipped silently. The host
   devcontainer adds `UV_LINK_MODE=copy` and the `ms-python` extensions, `make setup_all` installs uv
-  to `~/.local/bin` without sudo (`make setup_uv`), and the Makefile puts `~/.local/bin` on `PATH`.
-  Refs #116.
+  (pinned `UV_VERSION`) to `~/.local/bin` without sudo (`make setup_uv`), and the Makefile puts
+  `~/.local/bin` on `PATH`. Refs #116.
 
 - Devcontainer Node feature pinned to `"version": "24"` (was the feature default, `lts`), so the dev environment matches the Node 24 estate target.
 
