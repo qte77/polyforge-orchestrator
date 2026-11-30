@@ -163,10 +163,10 @@ else
 fi
 
 # --- per repo --------------------------------------------------------------------------------
-printf 'repo\tprs\tprs_bot\tprs_failing\tissues\tdep_crit\tdep_high\tdep_other\tcq_crit_high\tcq_other\tprs_codefactor_not_green\tmain_failing\ttodo_open\tcodefactor_required\tcodefactor_grade\n' > "$out/repos.tsv"
+printf 'repo\tprs\tprs_bot\tprs_failing\tissues\tdep_crit\tdep_high\tdep_other\tcq_crit_high\tcq_other\tprs_codefactor_not_green\tmain_failing\ttodo_open\tcodefactor_required\tcodefactor_grade\tdep_fixed_on_main\n' > "$out/repos.tsv"
 printf 'repo\tpr\tauthor\tdraft\tmerge_state\tfailing\tpending\tcodefactor\tupdated\ttitle\n' > "$out/prs.tsv"
 printf 'repo\tissue\tauthor\tlabels\tupdated\ttitle\n' > "$out/issues.tsv"
-printf 'repo\tsource\tseverity\tpackage_or_rule\tcreated\n' > "$out/alerts.tsv"
+printf 'repo\tsource\tseverity\tpackage_or_rule\tcreated\tmain_status\n' > "$out/alerts.tsv"
 
 while IFS=$'\t' read -r name priv branch; do
   [[ -n ${skip[$name]:-} ]] && continue
@@ -197,10 +197,24 @@ while IFS=$'\t' read -r name priv branch; do
   cat "$out/.iss" >> "$out/issues.tsv"
 
   dep=$(G api "repos/$R/dependabot/alerts?state=open&per_page=100" --paginate \
-    --jq ".[] | [\"$L\",\"dependabot\",.security_advisory.severity,.dependency.package.name,.created_at[0:10]] | @tsv" 2>/dev/null) \
+    --jq ".[] | [\"$L\",\"dependabot\",.security_advisory.severity,.dependency.package.name,.created_at[0:10],
+      .dependency.package.ecosystem,.dependency.manifest_path,.security_vulnerability.vulnerable_version_range] | @tsv" 2>/dev/null) \
     || dep="ERR"
+  # Tag each alert open or fixed-on-main (the default branch's lockfile already resolves a patched
+  # version; Dependabot closes it on its next scan). Only fixed-on-main rows leave the dep_* counts.
+  # If the check fails, every alert counts as open, as before.
+  if [[ -n $dep && $dep != ERR ]]; then
+    if ! depc=$(printf '%s\n' "$dep" | python3 -I "$SCRIPT_DIR/dependabot_fixed.py" "$R" "$branch") \
+      || [[ $(wc -l <<<"$depc") -ne $(wc -l <<<"$dep") ]]; then
+      warn "$L: fixed-on-main check failed, counting its Dependabot alerts as open"
+      depc=$(cut -f1-5 <<<"$dep" | sed 's/$/\topen/')
+    fi
+    dep=$depc
+  fi
+  depo=$dep; depf="n/a"
+  [[ $dep != ERR ]] && { depo=$(grep $'\topen$' <<<"$dep"); depf=$(grep -c $'\tfixed-on-main$' <<<"$dep"); }
   cq=$(G api "repos/$R/code-scanning/alerts?state=open&per_page=100" --paginate \
-    --jq ".[] | [\"$L\",\"codeql\",(.rule.security_severity_level // .rule.severity),.rule.id,.created_at[0:10]] | @tsv" 2>/dev/null) \
+    --jq ".[] | [\"$L\",\"codeql\",(.rule.security_severity_level // .rule.severity),.rule.id,.created_at[0:10],\"-\"] | @tsv" 2>/dev/null) \
     || cq="ERR"
   [[ -n $dep && $dep != ERR ]] && printf '%s\n' "$dep" >> "$out/alerts.tsv"
   [[ -n $cq && $cq != ERR ]] && printf '%s\n' "$cq" >> "$out/alerts.tsv"
@@ -221,14 +235,14 @@ while IFS=$'\t' read -r name priv branch; do
   cfg="n/a"; [[ $priv == false ]] && cfg=$(printf '%s\n' "$name" | python3 -I "$SCRIPT_DIR/codefactor-grade.py" "$OWNER" | cut -f2)
 
   cnt() { [[ $1 == ERR ]] && { echo "n/a"; return; }; [[ -z $1 ]] && { echo 0; return; }; grep -cE "$2" <<<"$1"; }
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$L" \
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$L" \
     "$(wc -l < "$out/.pr")" \
     "$(cut -f3 "$out/.pr" | grep -ciE 'dependabot|renovate|github-actions')" \
     "$(cut -f6 "$out/.pr" | grep -c .)" \
     "$(wc -l < "$out/.iss")" \
-    "$(cnt "$dep" $'\tcritical\t')" "$(cnt "$dep" $'\thigh\t')" "$(cnt "$dep" $'\t(medium|low)\t')" \
+    "$(cnt "$depo" $'\tcritical\t')" "$(cnt "$depo" $'\thigh\t')" "$(cnt "$depo" $'\t(medium|low)\t')" \
     "$(cnt "$cq" $'\t(critical|high|error)\t')" "$(cnt "$cq" $'\t(medium|low|warning|note)\t')" \
-    "$cf" "${mf:-}" "$todo" "$cfr" "$cfg" >> "$out/repos.tsv"
+    "$cf" "${mf:-}" "$todo" "$cfr" "$cfg" "$depf" >> "$out/repos.tsv"
 done < "$out/.repos.scoped"
 
 # --- notifications (unread; never marked read) ------------------------------------------------
@@ -295,6 +309,7 @@ rm -f "$out/.pr" "$out/.iss" "$out/.repos.raw" "$out/.repos.scoped" "$out/.priva
   printf -- '- open PRs: %s, issues: %s, notifications: %s\n' "$(($(wc -l < "$out/prs.tsv")-1))" "$(($(wc -l < "$out/issues.tsv")-1))" "$(($(wc -l < "$out/notifications.tsv")-1))"
   printf -- '- CodeFactor required check in default-branch rulesets: %s yes, %s no, %s n/a\n' "$(cut -f14 "$out/repos.tsv" | grep -cx yes)" "$(cut -f14 "$out/repos.tsv" | grep -cx no)" "$(cut -f14 "$out/repos.tsv" | grep -cx n/a)"
   awk -F'\t' 'NR>1{for(i=6;i<=10;i++) if($i!="n/a") s[i]+=$i} END{printf "- Dependabot critical/high/other: %d/%d/%d; CodeQL critical-high/other: %d/%d\n",s[6],s[7],s[8],s[9],s[10]}' "$out/repos.tsv"
+  printf -- '- Dependabot alerts fixed on main, waiting for refresh (not in the counts above): %s\n' "$(cut -f6 "$out/alerts.tsv" | grep -cx fixed-on-main)"
   echo
   echo "## Repos needing attention (any PR, failing check, alert, PR without green CodeFactor, open TODO, CodeFactor not required, or grade below A)"
   echo
