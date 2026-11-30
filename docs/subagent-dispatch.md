@@ -77,7 +77,7 @@ This means:
 - `ai-agents-research` can allow `lychee *` for link checking; polyforge
   doesn't need that rule
 - `so101` can allow `uv run *` for Python testing; polyforge doesn't need
-  uv at all
+  that rule (it only installs uv for the repos' `make setup`)
 - `Superdesign` can allow `npm run *` for TS compilation; polyforge doesn't
   need npm globally
 - Deny rules stay per-repo too — no cross-contamination of trust decisions
