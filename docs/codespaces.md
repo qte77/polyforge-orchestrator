@@ -5,8 +5,9 @@
 polyforge uses two lifecycle hooks in `devcontainer.json`:
 
 - **`onCreateCommand`** (`make setup_all`) — installs shared
-  tooling, clones repos, generates workspace file. Runs once
-  on container creation.
+  tooling, clones repos, sets up the dotfiles repo named by
+  `DOTFILES_REPO` (see [Dotfiles](#dotfiles)), generates
+  workspace file. Runs once on container creation.
 - **`postAttachCommand`** (`make setup_repos`) — runs
   `make setup` in each repo of `config/repos.conf`, inside the
   host container. This is needed because multi-root workspaces
@@ -56,6 +57,15 @@ Per [GitHub's Codespaces docs](https://docs.github.com/en/codespaces/setting-up-
 
 Per [`qte77/dotfiles`'s own README](https://github.com/qte77/dotfiles#codespaces-dotfiles-behavior), dotfiles installation "only applies to **new** codespaces, not existing ones" — so `install.sh` does **not** re-run on a rebuild of an *existing* codespace, and can't re-create the symlink there. `setup_claude_home` (run first in `setup_all`, via vendored `scripts/link-claude-home.sh`) is what actually re-links it on every `onCreateCommand` of an existing codespace's rebuild — not a defense-in-depth backstop, the load-bearing mechanism for that case. Dotfiles' `install.sh` remains the mechanism for a *brand-new* codespace's first creation.
 
+### Dotfiles
+
+GitHub's own dotfiles setting runs `install.sh` only when a codespace is created. `make setup_dotfiles` (run by `setup_all` right after `clone_repos`, so on every `onCreateCommand`, rebuilds included) covers the rebuild case:
+
+- It reads `DOTFILES_REPO`, a repo on GitHub written as `owner/name`. Set it as a Codespaces user secret, like `GH_PAT` under [Secrets](#secrets); `containerEnv` forwards it. Unset or empty, the target prints one info line and does nothing.
+- It clones that repo to `../owner/name` from the polyforge checkout, where the managed repos live, or fast-forwards an existing checkout. A checkout that can't fast-forward is used as it is.
+- It then runs the repo's `install.sh`, which therefore has to be idempotent.
+- Every failure is a warning; the target never fails `setup_all`. Run `make setup_dotfiles` by hand to repeat it.
+
 Not covered: `~/.claude.json` (a sibling file next to `~/.claude/`, holding per-project trust approvals and marketplace/onboarding state) has no persistence mechanism here. Symlinking it like a directory is a known-risky pattern — Claude Code's config writes aren't verified atomic-rename-safe on every path, which silently breaks a *file* symlink (unlike a directory symlink, which isn't affected). Tracked at [qte77/claude-code-plugins#199](https://github.com/qte77/claude-code-plugins/issues/199).
 
 ## Management
@@ -89,6 +99,8 @@ Secrets are injected as env vars. Map them in
     "GH_TOKEN": "${localEnv:GH_PAT}"
 }
 ```
+
+`DOTFILES_REPO` (see [Dotfiles](#dotfiles)) is set and forwarded the same way.
 
 See `docs/cross-repo-setup.md` for auth details.
 

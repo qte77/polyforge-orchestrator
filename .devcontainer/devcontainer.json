@@ -39,6 +39,7 @@
   },
   "containerEnv": {
     "GH_PAT": "${localEnv:GH_PAT}",
+    "DOTFILES_REPO": "${localEnv:DOTFILES_REPO}",
     "WAKATIME_API_KEY": "${localEnv:WAKATIME_API_KEY}",
     "RTK_TELEMETRY_DISABLED": "1",
     "UV_LINK_MODE": "copy"

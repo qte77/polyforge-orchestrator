@@ -2,7 +2,7 @@
 .ONESHELL:
 SHELL := /bin/bash
 .PHONY: \
-	help setup_all setup_repos setup_uv setup_vscode setup_gh_auth setup_claude_home \
+	help setup_all setup_repos setup_dotfiles setup_uv setup_vscode setup_gh_auth setup_claude_home \
 	setup_claude_code setup_claude_sandbox setup_rtk setup_npm_tools setup_lychee \
 	generate_tasks clone_repos \
 	contrib_setup contrib_status contrib_cleanup estate_status
@@ -33,11 +33,14 @@ export PATH := $(HOME)/.local/bin:$(PATH)
 
 setup_all:  ## Run all setup steps (non-fatal: failures warn, don't abort)
 	$(_src_colors)
-	for target in setup_claude_home setup_gh_auth clone_repos setup_uv setup_claude_code setup_claude_sandbox \
-		setup_npm_tools setup_lychee setup_rtk generate_tasks; do \
+	for target in setup_claude_home setup_gh_auth clone_repos setup_dotfiles setup_uv setup_claude_code \
+		setup_claude_sandbox setup_npm_tools setup_lychee setup_rtk generate_tasks; do \
 		$(MAKE) $$target || warn "$$target failed, continuing..."; \
 	done
 	success "Setup complete"
+
+setup_dotfiles:  ## Clone or update the dotfiles repo named by DOTFILES_REPO (owner/name), run its install.sh
+	bash scripts/setup-dotfiles.sh
 
 setup_claude_home:  ## Symlink ~/.claude to persisted /workspaces/.claude-files (survives container rebuilds)
 	bash scripts/link-claude-home.sh

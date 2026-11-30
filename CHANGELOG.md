@@ -49,6 +49,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `make setup_dotfiles` (`scripts/setup-dotfiles.sh`), run by `setup_all` right after
+  `clone_repos`: clones or fast-forwards the dotfiles repo named by `DOTFILES_REPO` (`owner/name`,
+  forwarded through `containerEnv`) to `../owner/name` and runs its `install.sh`, so a rebuilt
+  codespace gets its dotfiles back. Unset, it prints one info line and does nothing; every failure
+  warns and `setup_all` carries on.
+
 - `scripts/cc-parallel.sh` options for unattended runs. `--max-budget-usd X` passes the CLI's
   spend cap to each run (defaults: `validate` 2, `security-pr` 5, `security-all` 10, no preset 5).
   `--jobs N` (default 2) runs at most N repos at once, so parallel installs can't fill a small disk.
