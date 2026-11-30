@@ -2,7 +2,7 @@
 .ONESHELL:
 SHELL := /bin/bash
 .PHONY: \
-	help setup_all setup_repos setup_vscode setup_gh_auth setup_claude_home \
+	help setup_all setup_repos setup_uv setup_vscode setup_gh_auth setup_claude_home \
 	setup_claude_code setup_claude_sandbox setup_rtk setup_npm_tools setup_lychee \
 	generate_tasks clone_repos \
 	contrib_setup contrib_status contrib_cleanup estate_status
@@ -18,8 +18,14 @@ RTK_VERSION := 0.34.1
 LYCHEE_VERSION := 0.23.0
 LYCHEE_TARGET := x86_64-unknown-linux-gnu
 LYCHEE_BIN_DIR ?= $(HOME)/.local/bin
+UV_VERSION := 0.13.7
+UV_INSTALL_DIR ?= $(HOME)/.local/bin
 MARKDOWNLINT_VERSION := 0.48.0
 JSCPD_VERSION := 4.0.8
+
+# Tools installed without sudo land in ~/.local/bin, which a fresh container's
+# lifecycle shell may not have on PATH; repos' `make setup` needs them (uv).
+export PATH := $(HOME)/.local/bin:$(PATH)
 
 
 # MARK: SETUP
@@ -27,7 +33,7 @@ JSCPD_VERSION := 4.0.8
 
 setup_all:  ## Run all setup steps (non-fatal: failures warn, don't abort)
 	$(_src_colors)
-	for target in setup_claude_home setup_gh_auth clone_repos setup_claude_code setup_claude_sandbox \
+	for target in setup_claude_home setup_gh_auth clone_repos setup_uv setup_claude_code setup_claude_sandbox \
 		setup_npm_tools setup_lychee setup_rtk generate_tasks; do \
 		$(MAKE) $$target || warn "$$target failed, continuing..."; \
 	done
@@ -73,6 +79,16 @@ setup_claude_sandbox:  ## Install sandbox deps (bubblewrap, socat) for Linux/WSL
 	fi
 	success "Sandbox dependencies installed."
 
+setup_uv:  ## Install uv to ~/.local/bin, no sudo (repos' `make setup` uses it)
+	$(_src_colors)
+	set -o pipefail
+	if command -v uv > /dev/null 2>&1; then info "uv already installed: $$(uv --version)"; \
+	else \
+		info "Installing uv v$(UV_VERSION) to $(UV_INSTALL_DIR)..."; \
+		curl -LsSf "https://astral.sh/uv/$(UV_VERSION)/install.sh" | UV_INSTALL_DIR="$(UV_INSTALL_DIR)" sh \
+			|| warn "uv install failed, skipping"; \
+	fi
+	command -v uv > /dev/null 2>&1 && success "uv version: $$(uv --version)" || true
 
 setup_rtk:  ## Install RTK CLI for token-optimized LLM output
 	$(_src_colors)
@@ -117,21 +133,36 @@ setup_lychee:  ## Install lychee link checker (Rust binary) to ~/.local/bin, no 
 	fi
 
 
-setup_repos:  ## Run each repo's devcontainer setup commands (uv, npm, etc.)
+setup_repos:  ## Run each repo's `make setup` (devcontainer.json commands as fallback)
 	# In a multi-root workspace only the host container's devcontainer lifecycle
-	# runs. This recipe bridges the gap: it reads onCreateCommand and
-	# postCreateCommand from each repo's devcontainer.json and executes them
-	# inside the host container. Failures are non-fatal.
+	# runs. This recipe runs each repo's setup inside the host container:
+	# `make -C <repo> setup` when the repo's Makefile has a `setup` target, else
+	# (transition, #116) the onCreateCommand and postCreateCommand from its
+	# .devcontainer/devcontainer.json. A repo with neither gets a warning.
+	# Failures are non-fatal. The child is plain `make`, not the MAKE variable:
+	# make runs any recipe line that references MAKE even under `-n`, and with
+	# .ONESHELL that would run this whole loop, devcontainer commands included,
+	# on a dry run. (Comment lines here are part of the recipe, so they count too.)
 	$(_src_colors)
 	source scripts/load-workspace-repos.sh
 	for repo in "$${REPOS[@]:1}"; do \
-		dc="$$repo/.devcontainer/devcontainer.json"; \
-		if [[ ! -f "$$dc" ]]; then continue; fi; \
 		name=$$(basename "$$repo"); \
+		if [[ ! -d "$$repo" ]]; then warn "$$name: not cloned, skipping"; continue; fi; \
+		if grep -qE '^setup[[:space:]]*:([^=]|$$)' "$$repo/Makefile" 2>/dev/null; then \
+			info "$$name: running make setup..."; \
+			make --no-print-directory -C "$$repo" setup \
+				&& success "$$name: setup complete" \
+				|| warn "$$name: setup failed, continuing"; \
+			continue; \
+		fi; \
+		dc="$$repo/.devcontainer/devcontainer.json"; \
+		if [[ ! -f "$$dc" ]]; then warn "$$name: no setup entry point (no make setup target, no devcontainer.json)"; continue; fi; \
 		oncreate=$$(jq -r '.onCreateCommand // empty' "$$dc" 2>/dev/null); \
 		postcreate=$$(jq -r '.postCreateCommand // empty' "$$dc" 2>/dev/null); \
-		if [[ -z "$$oncreate" && -z "$$postcreate" ]]; then continue; fi; \
-		info "$$name: running devcontainer setup..."; \
+		if [[ -z "$$oncreate" && -z "$$postcreate" ]]; then \
+			warn "$$name: no setup entry point (no make setup target; devcontainer.json has no setup commands)"; continue; \
+		fi; \
+		info "$$name: no make setup target, running devcontainer setup..."; \
 		(cd "$$repo" && \
 			{ [[ -z "$$oncreate" ]] || eval "$$oncreate"; } && \
 			{ [[ -z "$$postcreate" ]] || eval "$$postcreate"; } && \

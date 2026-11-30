@@ -15,7 +15,7 @@ devcontainer or vscode workspace.
   diff-scoped review of untrusted PRs
 - One multi-root VS Code workspace with a terminal task per repo, opened
   automatically
-- Each sibling repo's own devcontainer setup replayed inside the host container
+- Each sibling repo's `make setup` run inside the host container
 - One repo list (`config/repos.conf`) drives cloning, workspace generation and
   runs
 - A read-only GitHub-side estate sweep (`scripts/estate-status.sh`): open
@@ -51,7 +51,7 @@ Setup lifecycle (`make setup_all` on create, `make setup_repos` on attach): see
 
 A VS Code multi-root workspace only runs the host container's devcontainer
 lifecycle, and an agent session works one repo at a time. For teams running
-Claude Code (or other AI agents) across many repos at once, polyforge replays
+Claude Code (or other AI agents) across many repos at once, polyforge runs
 each repo's setup in one container and fans a prompt out to all of them.
 
 ## Refs
