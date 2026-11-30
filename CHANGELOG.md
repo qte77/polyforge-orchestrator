@@ -43,6 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/estate-status.sh` checks each open Dependabot alert against the default branch's
+  `uv.lock` (new helper `scripts/dependabot_fixed.py`, stdlib only). An alert whose package the
+  lockfile already resolves outside the vulnerable range is tagged `fixed-on-main`: it leaves the
+  `dep_*` counts, `alerts.tsv` gains a `main_status` column, `repos.tsv` gains `dep_fixed_on_main`
+  as its last column, and the summary counts these alerts on their own line until Dependabot's next
+  scan closes them. Other manifests, unparseable versions and failed fetches stay `open`. Refs #103.
+
 - `.github/dependabot.yml`: weekly Dependabot version updates for npm and GitHub Actions (one
   grouped PR per ecosystem) with a 7-day cooldown
 - CodeQL workflow (`.github/workflows/codeql.yaml`) scanning `python` on every
