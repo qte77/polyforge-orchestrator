@@ -1,0 +1,5 @@
+{
+  "_about": "The first-version Actions policy every public repo is checked against. scripts/actions_policy.py reports where a repo differs and never changes a setting. Every uses: ref must be pinned to a full commit SHA; that check needs no key here.",
+  "default_workflow_permissions": "read",
+  "required_checks": ["CodeFactor"]
+}
