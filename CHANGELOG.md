@@ -49,6 +49,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/actions_policy.py` with `config/actions-policy.json`: a read-only report of where public
+  repos differ from the first-version Actions policy: `uses:` refs not pinned to a full commit SHA,
+  `default_workflow_permissions` other than `read`, and policy-listed checks (`CodeFactor`) the
+  default branch's rulesets don't require. A repo with no ruleset is reported as `not-checked`.
+  Exit 0 clean, 1 findings, 2 usage or listing error. Refs #104.
+
 - `scripts/cc-parallel.sh` options for unattended runs. `--max-budget-usd X` passes the CLI's
   spend cap to each run (defaults: `validate` 2, `security-pr` 5, `security-all` 10, no preset 5).
   `--jobs N` (default 2) runs at most N repos at once, so parallel installs can't fill a small disk.
