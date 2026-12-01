@@ -25,6 +25,10 @@ devcontainer or vscode workspace.
   mentions of their names in other repos' titles are scrubbed too (add
   `--redact-from FILE` for repos a run can't discover on its own, e.g. a
   renamed or deleted private repo)
+- A read-only Actions policy report (`scripts/actions_policy.py`): per public
+  repo, `uses:` refs not pinned to a full commit SHA, a default workflow token
+  that isn't read-only, and required checks from `config/actions-policy.json`
+  missing on the default branch
 
 <details>
   <summary>Workspace preview — multi-repo IDE layout with parallel terminals</summary>
@@ -41,7 +45,11 @@ devcontainer or vscode workspace.
 ./scripts/cc-parallel.sh --preset security-pr   # diff-scoped, untrusted PRs
 ./scripts/cc-status.sh
 ./scripts/estate-status.sh --scope public       # GitHub-side estate sweep; private|all also available
+python3 scripts/actions_policy.py               # Actions policy drift, public repos (exit 1 = findings)
 ```
+
+`cc-parallel.sh` needs Claude Code v2.1.259 or later (every run passes
+`--permission-prompts none`).
 
 Repos: edit `config/repos.conf`. Credentials: set `GH_PAT` as Codespace secret.
 Setup lifecycle (`make setup_all` on create, `make setup_repos` on attach): see
