@@ -33,7 +33,7 @@ export PATH := $(HOME)/.local/bin:$(PATH)
 
 setup_all:  ## Run all setup steps (non-fatal: failures warn, don't abort)
 	$(_src_colors)
-	for target in setup_claude_home setup_gh_auth clone_repos setup_dotfiles setup_uv setup_claude_code \
+	for target in setup_claude_home setup_gh_auth clone_repos setup_uv setup_dotfiles setup_claude_code \
 		setup_claude_sandbox setup_npm_tools setup_lychee setup_rtk generate_tasks; do \
 		$(MAKE) $$target || warn "$$target failed, continuing..."; \
 	done

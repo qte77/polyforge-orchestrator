@@ -49,6 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `make setup_dotfiles` (`scripts/setup-dotfiles.sh`), run by `setup_all` right after
+  `setup_uv`: clones or fast-forwards the dotfiles repo named by `DOTFILES_REPO` (`owner/name`,
+  forwarded through `containerEnv`) to `../owner/name` and runs its `install.sh`, so a rebuilt
+  codespace gets its dotfiles back. An existing checkout is used only when its `origin` is that
+  repo. Unset, it prints one info line and does nothing; every failure warns and `setup_all`
+  carries on.
+
 - `scripts/actions_policy.py` with `config/actions-policy.json`: a read-only report of where public
   repos differ from the first-version Actions policy: `uses:` refs not pinned to a full commit SHA,
   `default_workflow_permissions` other than `read`, and policy-listed checks (`CodeFactor`) the

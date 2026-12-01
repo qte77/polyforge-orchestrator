@@ -59,10 +59,11 @@ Per [`qte77/dotfiles`'s own README](https://github.com/qte77/dotfiles#codespaces
 
 ### Dotfiles
 
-GitHub's own dotfiles setting runs `install.sh` only when a codespace is created. `make setup_dotfiles` (run by `setup_all` right after `clone_repos`, so on every `onCreateCommand`, rebuilds included) covers the rebuild case:
+GitHub's own dotfiles setting runs `install.sh` only when a codespace is created. `make setup_dotfiles` (run by `setup_all` right after `setup_uv`, so on every `onCreateCommand`, rebuilds included) covers the rebuild case:
 
 - It reads `DOTFILES_REPO`, a repo on GitHub written as `owner/name`. Set it as a Codespaces user secret, like `GH_PAT` under [Secrets](#secrets); `containerEnv` forwards it. Unset or empty, the target prints one info line and does nothing.
-- It clones that repo to `../owner/name` from the polyforge checkout, where the managed repos live, or fast-forwards an existing checkout. A checkout that can't fast-forward is used as it is.
+- Unverified: whether a user secret is already visible while `onCreateCommand` runs. If it isn't, the creation log shows the info line instead of the cloning line; run `make setup_dotfiles` after the first attach.
+- It clones that repo to `../owner/name` from the polyforge checkout, where the managed repos live, or fast-forwards an existing checkout. An existing checkout is used only when its `origin` is `https://github.com/owner/name.git`; any other is left alone with a warning. A checkout that can't fast-forward is used as it is.
 - It then runs the repo's `install.sh`, which therefore has to be idempotent.
 - Every failure is a warning; the target never fails `setup_all`. Run `make setup_dotfiles` by hand to repeat it.
 
