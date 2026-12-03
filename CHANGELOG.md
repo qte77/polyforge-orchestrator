@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `docs/codespaces.md`: the token precedence list matches `gh help environment` (`GH_TOKEN`, then
+  `GITHUB_TOKEN`, then stored credentials) and says `git` follows it only through the `gh` credential
+  helper; the Codespaces helper in `/etc/gitconfig` reads `GITHUB_TOKEN` alone. The signing note no
+  longer credits `gh`'s order for the PAT in `GH_TOKEN` doing no harm: the signer reads `GITHUB_TOKEN`
+  itself. The opt-in example adds a per-command `git push`, and the alias kept by a codespace built
+  before #80 is marked untested. Closes #124.
 - `docs/cross-repo-setup.md`, `docs/codespaces.md`: describe `containerEnv` as it is. It forwards
   `GH_PAT` and has not set `GH_TOKEN` since #80, so `gh` and `git push` use the PAT only where a shell
   or command sets `GH_TOKEN` from it; the docs show how. Closes #118. The precedence list that
