@@ -142,12 +142,19 @@ default `GITHUB_TOKEN` unless `GH_PAT` includes `codespace`.
 
 ## Token precedence — what wins when multiple are set
 
-When more than one credential source is present, both `gh` and `git`
-follow this precedence:
+When more than one credential source is present, `gh` uses this order (`gh help environment`, gh 2.89.0:
+"`GH_TOKEN`, `GITHUB_TOKEN` (in order of precedence)", and both take "precedence over previously stored
+credentials"):
 
-1. **`GITHUB_TOKEN`** env var — wins outright if set
-2. **`GH_TOKEN`** env var — wins over hosts.yml
+1. **`GH_TOKEN`** env var — wins if set
+2. **`GITHUB_TOKEN`** env var — used when `GH_TOKEN` is unset
 3. **hosts.yml OAuth token** — used only when neither env var is set
+
+`git` follows the same order only when it gets its credentials from the `gh` helper. In this codespace
+`~/.gitconfig` sets `!/usr/bin/gh auth git-credential` for `https://github.com` (the form
+`gh auth setup-git` writes), and the helper runs under `git`'s environment. Without that entry, `git`
+falls back to the Codespaces helper set in `/etc/gitconfig` (`/.codespaces/bin/gitcredential_github.sh`),
+which reads only `GITHUB_TOKEN`. Checked 2026-12-03 by reading both config files and the script.
 
 The trap: `GITHUB_TOKEN` or `GH_TOKEN` set in your environment
 **silently shadows** the hosts.yml OAuth token. If the env-var token has
@@ -169,20 +176,21 @@ it as `GH_PAT` only:
 It does not alias `GH_TOKEN` to it. The alias was dropped in
 [#80](https://github.com/qte77/polyforge-orchestrator/pull/80) (2026-07-22): a stale `GH_PAT`
 put an invalid `GH_TOKEN` into every shell, which shadowed the working stored `gh` credentials and
-broke `gh` writes and `git push`. A codespace built before that change keeps the alias until it is
-rebuilt.
+broke `gh` writes and `git push`. A codespace built before that change presumably keeps the alias
+until it is rebuilt, since `containerEnv` is applied when the container is created (not tested).
 
 When you want write access through the fine-grained PAT, set `GH_PAT` as the secret and opt in where
 you need it:
 
 ```bash
 GH_TOKEN="$GH_PAT" gh pr create ...   # one command
+GH_TOKEN="$GH_PAT" git push           # one command, through the gh helper
 export GH_TOKEN="$GH_PAT"             # this shell only
 ```
 
-`gh help environment` gives `GH_TOKEN` precedence over `GITHUB_TOKEN` and stored credentials, and
-the `gh` credential helper hands the same token to `git`. The list above gives a different order;
-tracked in [#124](https://github.com/qte77/polyforge-orchestrator/issues/124).
+The `git push` line uses the PAT only when `git` takes its credentials from the `gh` helper (see
+[Token precedence](#token-precedence--what-wins-when-multiple-are-set)); with the Codespaces helper alone it
+still pushes with `GITHUB_TOKEN`.
 
 ### Commit signing: what breaks `gh-gpgsign` (verified 2026-10-25 and 2026-10-29)
 
@@ -206,8 +214,11 @@ and `GITHUB_TOKEN: ghu_`):
 | `GITHUB_TOKEN` unset, `GH_TOKEN` (the PAT) set | "No secret key" |
 
 So the 2026-05 hypothesis holds in a narrower form: the PAT in `GH_TOKEN` does no harm while
-`GITHUB_TOKEN` is set, because `GITHUB_TOKEN` wins (the precedence above); signing fails only once
-`GITHUB_TOKEN` is gone and the PAT is all that is left. Why the service refuses the PAT was not tested.
+`GITHUB_TOKEN` is set; signing fails only once `GITHUB_TOKEN` is gone and the PAT is all that is left.
+That is not `gh`'s precedence at work, which puts `GH_TOKEN` first: the signer takes the token from
+`GITHUB_TOKEN` itself. The signer binary names `GITHUB_TOKEN` and not `GH_TOKEN` among its strings
+(checked 2026-12-03), which fits the table. Whether it ever sends the PAT, or simply has no token once
+`GITHUB_TOKEN` is unset, was not tested.
 
 Rule: prefix `gh` calls and git network calls (`fetch`, `push`, `ls-remote`) with
 `env -u GH_TOKEN -u GITHUB_TOKEN`; never strip `GITHUB_TOKEN` from `git commit` or from a whole agent
@@ -265,7 +276,7 @@ Verified 2026-09-04: this codespace's `~/.config/gh/hosts.yml` holds a
 stored classic OAuth token (`gho_*`, scopes `gist, read:org, repo,
 workflow`) used deliberately for cross-org pushes, and — separately —
 `gh auth status` reported the `GH_TOKEN` env var (mapped from `GH_PAT`,
-as this codespace predates #80) as *invalid* at the time of checking,
+presumably because this codespace was built before #80) as *invalid* at the time of checking,
 meaning this `gho_` token may already be doing all the actual
 pushing here, not just serving as a fallback. Classic tokens can't be repo-scoped, so it reaches every
 repo the account can touch — as broad as, or broader than, `GH_PAT`.
