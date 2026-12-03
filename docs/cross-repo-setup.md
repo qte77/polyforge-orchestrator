@@ -33,11 +33,16 @@ single source of truth for sandbox config.
 ### Primary: `containerEnv` + `gh auth setup-git`
 
 1. Set `GH_PAT` as a Codespace encrypted secret
-2. `devcontainer.json` maps it to both `GH_PAT` and
-   `GH_TOKEN` via `containerEnv`
+2. `devcontainer.json` forwards it as `GH_PAT` via
+   `containerEnv`. It does not set `GH_TOKEN`: that alias
+   was dropped in [#80](https://github.com/qte77/polyforge-orchestrator/pull/80)
+   (see [Codespaces](codespaces.md#convention-gh_pat-as-the-named-override))
 3. `make setup_all` runs `gh auth setup-git`, configuring
    `gh` as the git credential helper
-4. Both `gh` CLI and `git push` use the PAT automatically
+4. `gh` and `git push` use the PAT only in a shell or
+   command that sets `GH_TOKEN` from it (see Fallbacks).
+   Otherwise they use `GITHUB_TOKEN`, or the stored
+   credentials when it is unset
 
 ### Fallbacks
 
@@ -70,5 +75,8 @@ credential store for both `gh` commands and `git`
 operations when `gh` is configured as credential helper.
 
 `GITHUB_TOKEN` is auto-injected by Codespaces.
-`GH_TOKEN` takes precedence, which is why `containerEnv`
-maps `GH_PAT` to `GH_TOKEN`.
+`GH_TOKEN` takes precedence, so setting it from `GH_PAT`
+makes `gh` and the `gh` credential helper use the PAT.
+`containerEnv` no longer does that for every shell
+([#80](https://github.com/qte77/polyforge-orchestrator/pull/80));
+set it per shell or per command.
