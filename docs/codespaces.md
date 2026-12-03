@@ -96,10 +96,12 @@ Secrets are injected as env vars. Map them in
 
 ```json
 "containerEnv": {
-    "GH_PAT": "${localEnv:GH_PAT}",
-    "GH_TOKEN": "${localEnv:GH_PAT}"
+    "GH_PAT": "${localEnv:GH_PAT}"
 }
 ```
+
+`GH_TOKEN` is not set from it; see
+[the `GH_PAT` convention](#convention-gh_pat-as-the-named-override).
 
 `DOTFILES_REPO` (see [Dotfiles](#dotfiles)) is set and forwarded the same way.
 
@@ -155,19 +157,32 @@ even though `gh auth status` looks healthy.
 ### Convention: `GH_PAT` as the named override
 
 Standardize on a single named env var, `GH_PAT`, as the *intentional*
-override. `containerEnv` in `.devcontainer/devcontainer.json` already
-forwards it and aliases `GH_TOKEN=${localEnv:GH_PAT}`:
+override. `containerEnv` in `.devcontainer/devcontainer.json` forwards
+it as `GH_PAT` only:
 
 ```json
 "containerEnv": {
-    "GH_PAT": "${localEnv:GH_PAT}",
-    "GH_TOKEN": "${localEnv:GH_PAT}"
+    "GH_PAT": "${localEnv:GH_PAT}"
 }
 ```
 
-When you want write access through a fine-grained PAT, set `GH_PAT` in
-your local environment. Everything else flows from there. No need to set
-`GITHUB_TOKEN` or `GH_TOKEN` directly.
+It does not alias `GH_TOKEN` to it. The alias was dropped in
+[#80](https://github.com/qte77/polyforge-orchestrator/pull/80) (2026-07-22): a stale `GH_PAT`
+put an invalid `GH_TOKEN` into every shell, which shadowed the working stored `gh` credentials and
+broke `gh` writes and `git push`. A codespace built before that change keeps the alias until it is
+rebuilt.
+
+When you want write access through the fine-grained PAT, set `GH_PAT` as the secret and opt in where
+you need it:
+
+```bash
+GH_TOKEN="$GH_PAT" gh pr create ...   # one command
+export GH_TOKEN="$GH_PAT"             # this shell only
+```
+
+`gh help environment` gives `GH_TOKEN` precedence over `GITHUB_TOKEN` and stored credentials, and
+the `gh` credential helper hands the same token to `git`. The list above gives a different order;
+tracked in [#124](https://github.com/qte77/polyforge-orchestrator/issues/124).
 
 ### Commit signing: what breaks `gh-gpgsign` (verified 2026-10-25 and 2026-10-29)
 
@@ -212,8 +227,11 @@ for v in GH_PAT GH_TOKEN GITHUB_TOKEN; do
 done
 ```
 
-Dropping the `GH_TOKEN` mapping from `containerEnv` is not needed for signing as long as
-`GITHUB_TOKEN` stays set. Tracked in [#64](https://github.com/qte77/polyforge-orchestrator/issues/64).
+Signing does not depend on a `GH_TOKEN` mapping as long as `GITHUB_TOKEN` stays set.
+`containerEnv` dropped the mapping for another reason, in
+[#80](https://github.com/qte77/polyforge-orchestrator/pull/80); see the convention above. The
+signing failure was tracked in [#64](https://github.com/qte77/polyforge-orchestrator/issues/64),
+closed 2026-10-31.
 
 ### Escape hatch: explicitly drop env precedence
 
@@ -246,10 +264,10 @@ credential `gh`/`git` pick up next; it does not remove access.
 Verified 2026-09-04: this codespace's `~/.config/gh/hosts.yml` holds a
 stored classic OAuth token (`gho_*`, scopes `gist, read:org, repo,
 workflow`) used deliberately for cross-org pushes, and — separately —
-`gh auth status` reported the `GH_TOKEN`-mapped `GH_PAT` env var as
-*invalid* at the time of checking, meaning this `gho_` token may
-already be doing all the actual pushing here, not just serving as a
-fallback. Classic tokens can't be repo-scoped, so it reaches every
+`gh auth status` reported the `GH_TOKEN` env var (mapped from `GH_PAT`,
+as this codespace predates #80) as *invalid* at the time of checking,
+meaning this `gho_` token may already be doing all the actual
+pushing here, not just serving as a fallback. Classic tokens can't be repo-scoped, so it reaches every
 repo the account can touch — as broad as, or broader than, `GH_PAT`.
 Unsetting the env vars falls through to *that* token, not to nothing.
 It's also not a container

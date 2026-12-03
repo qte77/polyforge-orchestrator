@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `docs/cross-repo-setup.md`, `docs/codespaces.md`: describe `containerEnv` as it is. It forwards
+  `GH_PAT` and has not set `GH_TOKEN` since #80, so `gh` and `git push` use the PAT only where a shell
+  or command sets `GH_TOKEN` from it; the docs show how. Closes #118. The precedence list that
+  disagrees with `gh help environment` is #124.
 - `scripts/cc-parallel.sh`: a failed run no longer stops the script before the remaining runs are
   collected (`((FAILURES++))` returned 1 under `set -e` on the first failure). `--max-turns` now
   applies to the security presets too, which overwrote it with 15. The run total adds costs with
