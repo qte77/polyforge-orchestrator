@@ -50,9 +50,10 @@ Four credentials can be present in a codespace. Keep the first, scope the second
    `packages` permissions": Settings, Actions, General, Workflow permissions;
    [docs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)).
    An organization can enforce the stricter default.
-6. **Cross-repo writes or PRs that must start CI: a GitHub App installation token minted per run.**
-   Events triggered by the workflow `GITHUB_TOKEN` do not create new workflow runs, except
-   `workflow_dispatch` and `repository_dispatch`
+6. **Cross-repo writes or PRs whose CI must run unattended: a GitHub App installation token minted per
+   run.** Events triggered by the workflow `GITHUB_TOKEN` do not create new workflow runs, except
+   `workflow_dispatch` and `repository_dispatch`; the `pull_request` runs of a PR it opens, reopens or
+   updates start in an approval-required state
    ([docs](https://docs.github.com/en/actions/concepts/security/github_token)). With
    [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token): install the
    App only on the repos that need it; pass `client-id` (the README recommends it over the legacy
@@ -66,9 +67,8 @@ Four credentials can be present in a codespace. Keep the first, scope the second
 8. **Secrets:** repository secret by default. Share one across repos as an organization secret with
    access limited to selected repositories
    ([docs](https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions)). The App
-   private key is a secret. Unverified: GitHub's secrets page does not say whether the App client ID
-   may be a plain variable; the client ID is an identifier, not a credential, but check before relying
-   on it.
+   private key is a secret; the client ID goes in a repository variable (the
+   [`create-github-app-token` README](https://github.com/actions/create-github-app-token) stores it there).
 
 **Usage rules:** never print, commit or paste a token value; rotate before expiry; keep privileged
 steps out of repo files.

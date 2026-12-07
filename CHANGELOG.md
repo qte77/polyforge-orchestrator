@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Codespaces token and declare extra repos in `customizations.codespaces.repositories`, no
   `GH_TOKEN` mapping, replace the broad stored `gh` login, fine-grained PAT limits, read-only workflow
   tokens, per-run GitHub App tokens, secret scope. Each behaviour cites its GitHub doc; the Metadata
-  note and the client-ID-as-variable point are marked unverified. `docs/cross-repo-setup.md` drops the
+  note is marked unverified. `docs/cross-repo-setup.md` drops the
   PAT-in-`gh`-login and PAT-in-URL fallbacks; `docs/codespaces.md`, `AGENT_LEARNINGS.md` and `README.md`
   link to the new section.
 

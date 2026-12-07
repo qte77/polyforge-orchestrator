@@ -47,7 +47,7 @@ single source of truth for sandbox config.
 
 ### Fallbacks
 
-**`source` + `export`** — for current session without rebuild:
+**`source` + `export`** — this shell only, without rebuild; never persist it (see [least-privilege setup](pat-scoping.md#least-privilege-setup)):
 ```bash
 source ~/.gh_pat && export GH_TOKEN="$GH_PAT"
 ```
