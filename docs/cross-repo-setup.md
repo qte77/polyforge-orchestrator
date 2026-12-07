@@ -32,7 +32,8 @@ single source of truth for sandbox config.
 
 ### Primary: `containerEnv` + `gh auth setup-git`
 
-1. Set `GH_PAT` as a Codespace encrypted secret
+1. Set `GH_PAT` as a Codespace encrypted secret, a fine-grained PAT scoped per
+   [Token Setup and Hardening](pat-scoping.md)
 2. `devcontainer.json` forwards it as `GH_PAT` via
    `containerEnv`. It does not set `GH_TOKEN`: that alias
    was dropped in [#80](https://github.com/qte77/polyforge-orchestrator/pull/80)
@@ -51,16 +52,10 @@ single source of truth for sandbox config.
 source ~/.gh_pat && export GH_TOKEN="$GH_PAT"
 ```
 
-**PAT-in-URL** — per-repo override:
-```bash
-git remote set-url origin "https://${GH_PAT}@github.com/org/repo.git"
-```
-
-**`gh auth login`** — re-authenticate stored credentials:
-```bash
-unset GITHUB_TOKEN && gh auth login --with-token <<< "$GH_PAT"
-gh auth setup-git
-```
+Do not store the PAT in the `gh` login (`gh auth login --with-token` expects a classic token and
+recommends `GH_TOKEN` for fine-grained ones) or in a remote URL (it lands in `.git/config`). The
+least-privilege setup, including replacing a broad stored login, is in
+[Token Setup and Hardening](pat-scoping.md#least-privilege-setup).
 
 ### Token precedence and storage
 

@@ -28,7 +28,9 @@ description: Non-obvious patterns that prevent repeated mistakes across sprints
   vars just switches which broad credential `gh`/`git` use next. Worse,
   it's not a container isolation boundary — the credential stays on
   disk regardless, readable by anything else executing in the same
-  container.
+  container. The fix for the stored login is in
+  [`docs/pat-scoping.md`](docs/pat-scoping.md#least-privilege-setup) (log out the broad OAuth
+  login; use a fine-grained PAT through `GH_TOKEN` per command).
 - **Solution**: Use a separate codespace for external/untrusted work:
   fork the repo, don't add the fork to `GH_PAT`'s secret allow-list,
   don't manually authenticate with any of this repo's credential

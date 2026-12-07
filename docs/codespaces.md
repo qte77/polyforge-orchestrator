@@ -105,7 +105,8 @@ Secrets are injected as env vars. Map them in
 
 `DOTFILES_REPO` (see [Dotfiles](#dotfiles)) is set and forwarded the same way.
 
-See `docs/cross-repo-setup.md` for auth details.
+See `docs/cross-repo-setup.md` for auth details and
+[Token Setup and Hardening](pat-scoping.md#least-privilege-setup) for the least-privilege setup.
 
 ## Token format prefixes
 
@@ -136,7 +137,8 @@ PATs (`GH_PAT`) have different scope coverage:
 | `git push` | Scoped to current repo | Needs `contents:write` |
 | `git push` (protected branch) | No | Needs `administration:write` |
 
-Set `GH_PAT` scopes to cover `gh` and `git` operations.
+Set `GH_PAT` scopes to cover `gh` and `git` operations, and no more: see
+[Token Setup and Hardening](pat-scoping.md#least-privilege-setup).
 Codespace management (`rebuild`, `stop`, etc.) uses the
 default `GITHUB_TOKEN` unless `GH_PAT` includes `codespace`.
 

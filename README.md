@@ -66,6 +66,7 @@ each repo's setup in one container and fans a prompt out to all of them.
 
 - [Codespaces](docs/codespaces.md) — rebuild, secrets, management
 - [Cross-repo setup](docs/cross-repo-setup.md) — auth, sandbox, settings
+- [Token setup and hardening](docs/pat-scoping.md) — least-privilege tokens, PAT scoping, rotation
 - [Cloud workflows](docs/cc-web-cloud-workflows.md) — remote execution
 - [Sandbox friction](docs/sandbox-friction.md) — known issues, mitigations
 - [Engineering-practice baseline][cto-mapping] — dev-loop presets mapped to the
