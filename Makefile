@@ -136,16 +136,15 @@ setup_lychee:  ## Install lychee link checker (Rust binary) to ~/.local/bin, no 
 	fi
 
 
-setup_repos:  ## Run each repo's `make setup` (devcontainer.json commands as fallback)
+setup_repos:  ## Run each repo's `make setup`
 	# In a multi-root workspace only the host container's devcontainer lifecycle
 	# runs. This recipe runs each repo's setup inside the host container:
-	# `make -C <repo> setup` when the repo's Makefile has a `setup` target, else
-	# (transition, #116) the onCreateCommand and postCreateCommand from its
-	# .devcontainer/devcontainer.json. A repo with neither gets a warning.
+	# `make -C <repo> setup` when the repo's Makefile has a `setup` target. A repo
+	# without one gets a warning; its devcontainer.json is not read (#116).
 	# Failures are non-fatal. The child is plain `make`, not the MAKE variable:
 	# make runs any recipe line that references MAKE even under `-n`, and with
-	# .ONESHELL that would run this whole loop, devcontainer commands included,
-	# on a dry run. (Comment lines here are part of the recipe, so they count too.)
+	# .ONESHELL that would run this whole loop on a dry run. (Comment lines here
+	# are part of the recipe, so they count too.)
 	$(_src_colors)
 	source scripts/load-workspace-repos.sh
 	for repo in "$${REPOS[@]:1}"; do \
@@ -158,19 +157,7 @@ setup_repos:  ## Run each repo's `make setup` (devcontainer.json commands as fal
 				|| warn "$$name: setup failed, continuing"; \
 			continue; \
 		fi; \
-		dc="$$repo/.devcontainer/devcontainer.json"; \
-		if [[ ! -f "$$dc" ]]; then warn "$$name: no setup entry point (no make setup target, no devcontainer.json)"; continue; fi; \
-		oncreate=$$(jq -r '.onCreateCommand // empty' "$$dc" 2>/dev/null); \
-		postcreate=$$(jq -r '.postCreateCommand // empty' "$$dc" 2>/dev/null); \
-		if [[ -z "$$oncreate" && -z "$$postcreate" ]]; then \
-			warn "$$name: no setup entry point (no make setup target; devcontainer.json has no setup commands)"; continue; \
-		fi; \
-		info "$$name: no make setup target, running devcontainer setup..."; \
-		(cd "$$repo" && \
-			{ [[ -z "$$oncreate" ]] || eval "$$oncreate"; } && \
-			{ [[ -z "$$postcreate" ]] || eval "$$postcreate"; } && \
-			success "$$name: setup complete" \
-		) || warn "$$name: setup failed, continuing"; \
+		warn "$$name: no make setup target, skipping (add one; devcontainer.json is not used)"; \
 	done
 
 

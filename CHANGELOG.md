@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   PAT-in-`gh`-login and PAT-in-URL fallbacks; `docs/codespaces.md`, `AGENT_LEARNINGS.md` and `README.md`
   link to the new section.
 
+### Removed
+
+- `make setup_repos` no longer falls back to the `onCreateCommand` and `postCreateCommand` of a
+  repo's `.devcontainer/devcontainer.json`: every managed repo now has a `make setup` target. A repo
+  without one gets a warning and is skipped. New `scripts/test_setup_repos.py` covers the recipe
+  (#116).
+
 ### Fixed
 
 - `docs/codespaces.md`: the token precedence list matches `gh help environment` (`GH_TOKEN`, then
