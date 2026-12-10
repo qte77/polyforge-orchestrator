@@ -12,10 +12,9 @@ polyforge uses two lifecycle hooks in `devcontainer.json`:
   `make setup` in each repo of `config/repos.conf`, inside the
   host container. This is needed because multi-root workspaces
   only execute the host container's devcontainer lifecycle, not
-  the workspace folders'. While repos move off their own
-  devcontainers (#116), a repo without a `setup` target falls
-  back to the `onCreateCommand` + `postCreateCommand` of its
-  `devcontainer.json`; a repo with neither gets a warning.
+  the workspace folders'. A repo without a `setup` target gets
+  a warning and is skipped; its own `devcontainer.json` is not
+  read (#116).
 
 A repo's `setup` target runs on every attach, so it must be
 idempotent, non-interactive and need no sudo; large optional
