@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scripts/dependabot_fixed.py`: a range with an unknown clause after a clause the version already
+  fails (`>= 1.0.0, ~> 2.0` for 0.5.0) was tagged `fixed-on-main`. Every clause is now parsed
+  before any is decided, so such a range stays `open`, as the helper documents. Refs #103.
 - `docs/codespaces.md`: the token precedence list matches `gh help environment` (`GH_TOKEN`, then
   `GITHUB_TOKEN`, then stored credentials) and says `git` follows it only through the `gh` credential
   helper; the Codespaces helper in `/etc/gitconfig` reads `GITHUB_TOKEN` alone. The signing note no
@@ -75,6 +78,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#70, PR #95).
 
 ### Added
+
+- `scripts/dependabot_fixed.py` also reads npm `package-lock.json` (lockfileVersion 2 or 3, its
+  `packages` map), so `scripts/estate-status.sh` tags npm alerts `fixed-on-main` too. Every
+  installed copy counts, nested ones included; an aliased install counts under its real package
+  name; npm names are compared exactly; the root project and workspace folders don't count. A
+  lockfileVersion 1 lock, `yarn.lock` and `pnpm-lock.yaml` stay `open`. New tests pin post-release,
+  local, dev and epoch versions and a null range, and `scripts/test_estate_status.py` runs the
+  sweep offline against a stub `gh` to check its fallback: when the helper fails or returns the
+  wrong number of rows, every alert counts as open. Refs #103.
 
 - `make setup_dotfiles` (`scripts/setup-dotfiles.sh`), run by `setup_all` right after
   `setup_uv`: clones or fast-forwards the dotfiles repo named by `DOTFILES_REPO` (`owner/name`,

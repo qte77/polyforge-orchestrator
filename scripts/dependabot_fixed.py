@@ -10,14 +10,16 @@ Input rows (tab-separated): label, "dependabot", severity, package, created, eco
 manifest_path, vulnerable_version_range. Output rows: the first five columns plus the status, one
 output row per input row, in order.
 
-A row is `fixed-on-main` only when the manifest is a `uv.lock` that parses, the package is in it,
-the range and every resolved version of the package parse, and none of those versions is in the
+A row is `fixed-on-main` only when the manifest is a `uv.lock` (pip) or a `package-lock.json`
+with a `packages` map (npm, lockfileVersion 2 or 3) that parses, the package is in it, every clause
+of the range and every resolved version of the package parse, and none of those versions is in the
 range. Anything else (other manifests, a failed fetch, a missing package, a pre-release that can't
 be ordered) stays `open`, so a wrong answer can only keep an alert visible, never hide one.
 
 The repo name is used only to fetch; it is never printed, since private repos appear in the
 sweep under a label only.
 """
+import json
 import os
 import re
 import subprocess
@@ -61,13 +63,11 @@ def compare(a, b):
 
 def in_range(version, vrange):
     """True or False when decidable, None otherwise. Ranges look like '>= 4.0.0, < 4.0.1'."""
-    parts = [p.strip() for p in vrange.split(",")]
-    if not vrange.strip() or not all(parts):
+    # Parse every clause before deciding, so an unknown clause keeps the row open wherever it sits.
+    clauses = [re.fullmatch(r"(<=|>=|==|<|>|=)\s*(\S+)", p.strip()) for p in vrange.split(",")]
+    if not vrange.strip() or not all(clauses):
         return None
-    for part in parts:
-        m = re.fullmatch(r"(<=|>=|==|<|>|=)\s*(\S+)", part)
-        if not m:
-            return None
+    for m in clauses:
         c = compare(version, m.group(2))
         if c is None:
             return None
@@ -76,11 +76,14 @@ def in_range(version, vrange):
     return True
 
 
-def supported(manifest_path):
-    return os.path.basename(manifest_path) == "uv.lock"
+LOCKFILES = {"uv.lock": "pip", "package-lock.json": "npm"}
 
 
-def resolved_versions(content, package):
+def supported(ecosystem, manifest_path):
+    return LOCKFILES.get(os.path.basename(manifest_path)) == ecosystem
+
+
+def uv_versions(content, package):
     """Every version of the package in a uv.lock; None if the lock doesn't parse."""
     try:
         data = tomllib.loads(content)
@@ -91,10 +94,28 @@ def resolved_versions(content, package):
             if isinstance(p, dict) and norm(str(p.get("name", ""))) == want]
 
 
+def npm_versions(content, package):
+    """Every installed version of the package in a package-lock.json; None if the lock doesn't
+    parse or has no `packages` map (lockfileVersion 1). Only node_modules entries count, so the
+    root project and workspace folders don't. An aliased install sits under its alias folder with
+    the real package name in `name`. npm names are compared exactly."""
+    try:
+        data = json.loads(content)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    packages = data.get("packages") if isinstance(data, dict) else None
+    if not isinstance(packages, dict):
+        return None
+    return [str(p.get("version", "")) for path, p in packages.items()
+            if "node_modules/" in path and isinstance(p, dict)
+            and (p.get("name") or path.rsplit("node_modules/", 1)[1]) == package]
+
+
 def classify(ecosystem, manifest_path, content, package, vrange):
-    if ecosystem != "pip" or not supported(manifest_path) or content is None:
+    if not supported(ecosystem, manifest_path) or content is None:
         return "open"
-    versions = resolved_versions(content, package)
+    reader = uv_versions if ecosystem == "pip" else npm_versions
+    versions = reader(content, package)
     if not versions:
         return "open"
     verdicts = [in_range(v, vrange) for v in versions]
@@ -124,7 +145,7 @@ def main(argv):
         return 1
     cache = {}
     for label, source, sev, pkg, created, eco, manifest, vrange in rows:
-        if eco == "pip" and supported(manifest) and manifest not in cache:
+        if supported(eco, manifest) and manifest not in cache:
             cache[manifest] = fetch(repo, ref, manifest)
         status = classify(eco, manifest, cache.get(manifest), pkg, vrange)
         print("\t".join([label, source, sev, pkg, created, status]))
