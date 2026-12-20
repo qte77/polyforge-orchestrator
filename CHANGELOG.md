@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `scripts/cc-parallel.sh`: bare runs (security presets and `--bare`) export
+  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` so `ANTHROPIC_API_KEY` is removed from the Bash tool's
+  environment (env-vars docs; effect with `--bare` untested). The bypassPermissions guard no longer
+  fails open: with jq missing or the user settings file unreadable or malformed it stops with the
+  reason unless `--permission-mode` is given. A whitespace-only `ANTHROPIC_API_KEY` counts as unset.
+  `docs/context-hygiene.md` and `README.md` state what bare mode leaves in place (project `env`
+  block, settings helpers) and drops (user-level hooks). Tests for the validate preset and the
+  override case now run in a temp dir and assert return codes (#121).
+
 ### Changed
 
 - `docs/pat-scoping.md`: new "Least-privilege setup" section that owns the token setup: keep the

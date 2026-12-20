@@ -122,11 +122,29 @@ not check for those and exits early when `ANTHROPIC_API_KEY` is unset.
 ANTHROPIC_API_KEY=... ./scripts/cc-parallel.sh --bare --preset security-all
 ```
 
+What bare mode leaves in place, and what it drops:
+
+- The operator's own hooks in `~/.claude/settings.json` do not run
+  ([headless](https://code.claude.com/docs/en/headless#start-faster-with-bare-mode)), so a
+  user-level guard hook does not apply to the security presets. Permission rules in settings files,
+  deny rules included, are still read.
+- Per the [permissions](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder)
+  page, the reviewed project's `env` block and settings helpers such as `awsAuthRefresh` still apply
+  under `--bare`. Which variables a project `env` block may set was not checked (unverified).
+  `--setting-sources user` would stop the project's settings files being read; the script does not
+  pass it, and whether it combines with `--bare` is untested.
+- Credentials: bare runs export `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, which the
+  [env-vars](https://code.claude.com/docs/en/env-vars) page says removes `ANTHROPIC_API_KEY` from
+  Bash commands, hooks and stdio MCP servers while Claude Code keeps it for its own API calls. Other
+  credentials such as GitHub tokens stay in the environment, and the scrub's effect together with
+  `--bare` is untested on a real CLI.
+
 Permission-bypass default: the docs do not say whether `permissions.defaultMode` in
 `~/.claude/settings.json` applies to `claude -p` (unverified). The script therefore refuses a run
 with neither a preset nor `--permission-mode` when the user settings file sets `bypassPermissions`.
 This reads only that one file, so it is a guard-rail for the operator, not a boundary; managed
-settings are not read. A `--permission-mode` flag ranks above settings files
+settings are not read. When jq is missing or the file is unreadable or malformed, the check cannot
+run: the script prints the reason and stops, unless `--permission-mode` is given. A `--permission-mode` flag ranks above settings files
 ([permission modes](https://code.claude.com/docs/en/permission-modes)), and the presets pass one.
 
 A `contribute` preset is not implemented yet; `config/contributions.json`

@@ -238,23 +238,42 @@ esac
 # untrusted-input presets. It also ignores the claude.ai and Console logins and
 # the OAuth token variable and reads an API key from ANTHROPIC_API_KEY
 # (https://code.claude.com/docs/en/headless#start-faster-with-bare-mode), so fail
-# here instead of starting runs that cannot sign in.
-if [[ -n "$BARE" && -z "${ANTHROPIC_API_KEY:-}" ]]; then
-  error "--bare needs ANTHROPIC_API_KEY set: bare mode ignores the claude.ai login, the Console login and CLAUDE_CODE_OAUTH_TOKEN. (The security presets pass --bare.)"
-  exit 1
+# here instead of starting runs that cannot sign in. A whitespace-only key counts as unset.
+if [[ -n "$BARE" ]]; then
+  if [[ -z "${ANTHROPIC_API_KEY//[[:space:]]/}" ]]; then
+    error "--bare needs ANTHROPIC_API_KEY set: bare mode ignores the claude.ai login, the Console login and CLAUDE_CODE_OAUTH_TOKEN. (The security presets pass --bare.)"
+    exit 1
+  fi
+  # The key must not be readable by the model's Bash tool in a run over
+  # untrusted code. The env-vars docs say this scrub removes ANTHROPIC_API_KEY
+  # from Bash commands, hooks and stdio MCP servers; Claude Code keeps it for
+  # its own API calls (https://code.claude.com/docs/en/env-vars). It does not
+  # remove GitHub tokens. Its effect together with --bare is untested.
+  export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
 fi
 
 # A user-level permissions.defaultMode of bypassPermissions may apply to a
 # headless run that sets no mode; the docs do not say (unverified). Refuse
 # rather than guess. Presets and --permission-mode pass a mode explicitly, and
 # a flag ranks above settings files. This looks at the user settings file only;
-# managed settings are not read, so it is a guard-rail for the operator, not a boundary.
+# managed settings are not read, so it is a guard-rail for the operator, not a
+# boundary. If the file cannot be checked (no jq, unreadable or malformed), the
+# guard cannot tell, so it stops and asks for an explicit --permission-mode.
 if [[ -z "$PRESET" && -z "$PERM_MODE" ]]; then
   user_settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
-  if [[ -f "$user_settings" ]] \
-    && [[ "$(jq -r '.permissions.defaultMode // empty' "$user_settings" 2>/dev/null || true)" == "bypassPermissions" ]]; then
-    error "$user_settings sets permissions.defaultMode to bypassPermissions; pass --permission-mode (for example dontAsk) or change the setting."
-    exit 1
+  if [[ -f "$user_settings" ]]; then
+    if ! command -v jq >/dev/null 2>&1; then
+      error "cannot check $user_settings for bypassPermissions: jq is not installed. Install jq or pass --permission-mode (for example dontAsk)."
+      exit 1
+    fi
+    if ! default_mode="$(jq -r '.permissions.defaultMode // empty' "$user_settings" 2>/dev/null)"; then
+      error "cannot check $user_settings for bypassPermissions: the file is unreadable or malformed JSON. Fix it or pass --permission-mode (for example dontAsk)."
+      exit 1
+    fi
+    if [[ "$default_mode" == "bypassPermissions" ]]; then
+      error "$user_settings sets permissions.defaultMode to bypassPermissions; pass --permission-mode (for example dontAsk) or change the setting."
+      exit 1
+    fi
   fi
 fi
 

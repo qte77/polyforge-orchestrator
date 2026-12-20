@@ -25,7 +25,8 @@ STUB = textwrap.dedent("""\
     start = time.time()
     time.sleep(float(os.environ.get("STUB_SLEEP", "0")))
     with open(os.path.join(log, name + ".call"), "w") as f:
-        json.dump({"argv": sys.argv[1:], "start": start, "end": time.time()}, f)
+        json.dump({"argv": sys.argv[1:], "start": start, "end": time.time(),
+                   "scrub": os.environ.get("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB")}, f)
     if os.environ.get("STUB_RAW"):
         print(os.environ["STUB_RAW"])
     else:
@@ -57,12 +58,13 @@ class CcParallelTest(unittest.TestCase):
             paths.append(str(p))
         return paths
 
-    def run_script(self, *args, sleep="0", fail="", raw="", key="test-key", home=None, outdir=True):
+    def run_script(self, *args, sleep="0", fail="", raw="", key="test-key", home=None, outdir=True, path=None):
         # HOME points at an empty temp dir so the operator's own settings never leak in.
-        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", STUB_LOG=str(self.log),
+        env = dict(os.environ, PATH=path or f"{self.bin}:{os.environ['PATH']}", STUB_LOG=str(self.log),
                    STUB_SLEEP=sleep, STUB_FAIL=fail, STUB_RAW=raw,
                    HOME=str(home or self.root / "home"))
         env.pop("CLAUDE_CONFIG_DIR", None)
+        env.pop("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", None)
         env.pop("ANTHROPIC_API_KEY", None)
         if key:
             env["ANTHROPIC_API_KEY"] = key
@@ -245,9 +247,33 @@ class CcParallelTest(unittest.TestCase):
                 self.assertIn("--bare", self.argv("repo0"))
 
     def test_validate_preset_and_ad_hoc_stay_without_bare(self):
-        repo = self.repos(1)[0]
-        self.run_script("do it", repo)
+        repo = self.root / "repo0"
+        repo.mkdir()
+        (repo / "Makefile").write_text("validate:\n\ttrue\n")
+        r = self.run_script("--preset", "validate", str(repo))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("--bare", self.argv("repo0"))
+        self.assertIsNone(self.calls()["repo0"]["scrub"])
+        r = self.run_script("do it", str(repo))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("--bare", self.argv("repo0"))
+        self.assertIsNone(self.calls()["repo0"]["scrub"])
+
+    def test_bare_runs_scrub_credentials_from_tool_subprocesses(self):
+        repo = self.repos(1)[0]
+        for args in (("--preset", "security-pr", repo), ("--preset", "security-all", repo),
+                     ("--bare", "do it", repo)):
+            with self.subTest(args=args):
+                r = self.run_script(*args)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(self.calls()["repo0"]["scrub"], "1")
+
+    def test_whitespace_only_api_key_counts_as_unset(self):
+        repo = self.repos(1)[0]
+        r = self.run_script("--preset", "security-pr", repo, key="  \t ")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ANTHROPIC_API_KEY", r.stderr)
+        self.assertEqual(self.calls(), {})
 
     def test_bare_without_api_key_fails_early(self):
         repo = self.repos(1)[0]
@@ -275,8 +301,47 @@ class CcParallelTest(unittest.TestCase):
         repo = self.repos(1)[0]
         r = self.run_script("--permission-mode", "dontAsk", "do it", repo)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        r = self.run_script("--preset", "validate", repo)
+        r = self.run_script("--preset", "security-pr", repo)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("defaultMode", r.stderr)
+        self.assertEqual(self.value(self.argv("repo0"), "--permission-mode"), "dontAsk")
+
+    def path_without_jq(self):
+        farm = self.root / "nojq"
+        farm.mkdir()
+        for d in ("/usr/bin", "/bin"):
+            for f in Path(d).iterdir():
+                if f.name != "jq" and not (farm / f.name).exists():
+                    (farm / f.name).symlink_to(f)
+        return f"{self.bin}:{farm}"
+
+    def test_guard_without_jq_stops_with_a_warning(self):
+        self.write_user_settings("acceptEdits")
+        r = self.run_script("do it", *self.repos(1), path=self.path_without_jq())
+        self.assertNotEqual(r.returncode, 0)
+        self.assertRegex(r.stderr, r"jq")
+        self.assertEqual(self.calls(), {})
+
+    def test_guard_with_malformed_settings_stops_with_a_warning(self):
+        home = self.root / "home"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "settings.json").write_text('{"permissions": {"defaultMode": "bypassPermissions",}}')
+        r = self.run_script("do it", *self.repos(1))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertRegex(r.stderr, r"settings\.json")
+        self.assertRegex(r.stderr, r"(?i)unreadable|malformed|cannot be read")
+        self.assertEqual(self.calls(), {})
+
+    def test_guard_problems_do_not_stop_a_run_with_an_explicit_mode(self):
+        home = self.root / "home"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "settings.json").write_text("{not json")
+        r = self.run_script("--permission-mode", "dontAsk", "do it", *self.repos(1))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_missing_user_settings_file_is_fine(self):
+        r = self.run_script("do it", *self.repos(1))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_user_level_other_default_is_fine(self):
         self.write_user_settings("acceptEdits")
