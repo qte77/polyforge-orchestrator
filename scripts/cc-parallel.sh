@@ -14,10 +14,14 @@
 #                          "Read,Edit,Bash(make test *)"
 #   --output-dir DIR       Directory for result files (default: mktemp)
 #   --preset NAME          Use a predefined prompt+repo combination
-#   --bare                 Pass --bare to each run (see docs/context-hygiene.md)
+#   --bare                 Pass --bare to each run (see docs/context-hygiene.md). Needs
+#                          ANTHROPIC_API_KEY: bare mode ignores the claude.ai login.
+#                          The security presets always pass it.
 #
 # Needs Claude Code v2.1.259 or later: every run passes --permission-prompts none,
 # which older versions reject as an unknown option.
+#
+# Exit status: 0 when every run succeeded, else the number of failed runs, capped at 255.
 #
 # Presets:
 #   validate     — Run `make validate` on all repos that have a Makefile
@@ -61,14 +65,16 @@ TARGET_REPOS=()
 # https://code.claude.com/docs/en/headless. Set per preset below; without a
 # preset it comes from --permission-mode and --allowed-tools (empty if neither
 # is given). Every run also gets `--permission-prompts none`: nobody watches
-# these runs, so a call that would prompt is denied and Claude is told not to
-# retry it (https://code.claude.com/docs/en/cli-reference, checked 2026-11-30).
+# these runs, so a call that would prompt is denied unless a PermissionRequest
+# hook allows it, and Claude is told not to retry it
+# (https://code.claude.com/docs/en/headless, checked 2026-12-20). Without --bare,
+# a run loads the hooks in the target repo's .claude/settings.json.
 PERM_ARGS=()
 
 usage() {
   # The leading comment block, up to the first blank line.
   sed -n '2,/^$/s/^# \{0,1\}//p' "$0"
-  exit 1
+  exit "${1:-1}"
 }
 
 # A value that starts with "-" is refused too: it would reach claude as a flag
@@ -88,10 +94,10 @@ while [[ $# -gt 0 ]]; do
     --jobs) need_value "$1" "${2:-}"; JOBS="$2"; shift 2 ;;
     --permission-mode) need_value "$1" "${2:-}"; PERM_MODE="$2"; shift 2 ;;
     --allowed-tools) need_value "$1" "${2:-}"; ALLOWED_TOOLS="$2"; shift 2 ;;
-    --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
-    --preset) PRESET="$2"; shift 2 ;;
+    --output-dir) need_value "$1" "${2:-}"; OUTPUT_DIR="$2"; shift 2 ;;
+    --preset) need_value "$1" "${2:-}"; PRESET="$2"; shift 2 ;;
     --bare) BARE="--bare"; shift ;;
-    --help|-h) usage ;;
+    --help|-h) usage 0 ;;
     -*)
       error "Unknown option: $1"
       usage
@@ -182,6 +188,7 @@ ${SEC_BRIEF}"
     [[ ${#TARGET_REPOS[@]} -eq 0 ]] && TARGET_REPOS=("${REPOS[@]}")
     TURNS_DEFAULT=15
     BUDGET_DEFAULT=10
+    BARE="--bare"
     # Read-only static review: the brief forbids build/run/install/network.
     PERM_ARGS=(--permission-mode dontAsk --allowedTools "Read,Grep,Glob")
     ;;
@@ -194,6 +201,7 @@ ${SEC_BRIEF}"
     [[ ${#TARGET_REPOS[@]} -eq 0 ]] && TARGET_REPOS=("${REPOS[@]}")
     TURNS_DEFAULT=15
     BUDGET_DEFAULT=5
+    BARE="--bare"
     # Read-only static review plus the exact git read commands the prompt
     # above names; both are already in CC's built-in read-only command set,
     # listed explicitly (as the official commit-review example does) rather
@@ -225,6 +233,51 @@ ${SEC_BRIEF}"
     usage
     ;;
 esac
+
+# --bare skips the repo's hooks and MCP servers, which matters most for the
+# untrusted-input presets. It also ignores the claude.ai and Console logins and
+# the OAuth token variable and reads an API key from ANTHROPIC_API_KEY
+# (https://code.claude.com/docs/en/headless#start-faster-with-bare-mode), so fail
+# here instead of starting runs that cannot sign in. A whitespace-only key counts as unset.
+if [[ -n "$BARE" ]]; then
+  api_key="${ANTHROPIC_API_KEY:-}"
+  if [[ -z "${api_key//[[:space:]]/}" ]]; then
+    error "--bare needs ANTHROPIC_API_KEY set: bare mode ignores the claude.ai login, the Console login and CLAUDE_CODE_OAUTH_TOKEN. (The security presets pass --bare.)"
+    exit 1
+  fi
+  # The key must not be readable by the model's Bash tool in a run over
+  # untrusted code. The env-vars docs say this scrub removes ANTHROPIC_API_KEY
+  # from Bash commands, hooks and stdio MCP servers; Claude Code keeps it for
+  # its own API calls (https://code.claude.com/docs/en/env-vars). It does not
+  # remove GitHub tokens. Its effect together with --bare is untested.
+  unset api_key
+  export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
+fi
+
+# A user-level permissions.defaultMode of bypassPermissions may apply to a
+# headless run that sets no mode; the docs do not say (unverified). Refuse
+# rather than guess. Presets and --permission-mode pass a mode explicitly, and
+# a flag ranks above settings files. This looks at the user settings file only;
+# managed settings are not read, so it is a guard-rail for the operator, not a
+# boundary. If the file cannot be checked (no jq, unreadable or malformed), the
+# guard cannot tell, so it stops and asks for an explicit --permission-mode.
+if [[ -z "$PRESET" && -z "$PERM_MODE" ]]; then
+  user_settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+  if [[ -f "$user_settings" ]]; then
+    if ! command -v jq >/dev/null 2>&1; then
+      error "cannot check $user_settings for bypassPermissions: jq is not installed. Install jq or pass --permission-mode (for example dontAsk)."
+      exit 1
+    fi
+    if ! default_mode="$(jq -r '.permissions.defaultMode // empty' "$user_settings" 2>/dev/null)"; then
+      error "cannot check $user_settings for bypassPermissions: the file is unreadable or malformed JSON. Fix it or pass --permission-mode (for example dontAsk)."
+      exit 1
+    fi
+    if [[ "$default_mode" == "bypassPermissions" ]]; then
+      error "$user_settings sets permissions.defaultMode to bypassPermissions; pass --permission-mode (for example dontAsk) or change the setting."
+      exit 1
+    fi
+  fi
+fi
 
 if [[ -n "$PRESET" && ( -n "$PERM_MODE" || -n "$ALLOWED_TOOLS" ) ]]; then
   error "--permission-mode and --allowed-tools work only without --preset; presets set their own."
@@ -273,7 +326,7 @@ info "Output:     $OUTPUT_DIR"
 echo ""
 
 # Track PIDs for wait
-declare -A PIDS
+declare -A PIDS=()
 
 # Launch parallel claude instances
 for repo in "${TARGET_REPOS[@]}"; do
@@ -282,7 +335,14 @@ for repo in "${TARGET_REPOS[@]}"; do
     continue
   fi
 
-  name=$(basename "$repo")
+  # Two targets can share a folder name: give the later one its own result slot.
+  base=$(basename "$repo")
+  name="$base"
+  n=2
+  while [[ -n "${PIDS[$name]:-}" ]]; do
+    name="${base}-${n}"
+    n=$((n + 1))
+  done
   outfile="${OUTPUT_DIR}/${name}.json"
   logfile="${OUTPUT_DIR}/${name}.log"
 
@@ -307,6 +367,11 @@ for repo in "${TARGET_REPOS[@]}"; do
   PIDS[$name]=$!
 done
 
+if [[ ${#PIDS[@]} -eq 0 ]]; then
+  error "None of the target directories exist, nothing started."
+  exit 1
+fi
+
 echo ""
 info "Waiting for ${#PIDS[@]} instances..."
 echo ""
@@ -314,6 +379,7 @@ echo ""
 # Collect results
 TOTAL_COST=0
 FAILURES=0
+UNCOUNTED=0
 
 for name in "${!PIDS[@]}"; do
   pid="${PIDS[$name]}"
@@ -331,13 +397,20 @@ for name in "${!PIDS[@]}"; do
   result_preview=""
   if [[ -f "$outfile" && -s "$outfile" ]]; then
     cost=$(jq -r '.total_cost_usd // "n/a"' "$outfile" 2>/dev/null || echo "n/a")
+    # Only a single plain number counts; two documents or trailing text do not.
+    [[ "$cost" =~ ^[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$ ]] || cost="n/a"
     result_preview=$(jq -r '.result // .content // "" | tostring | .[0:120]' "$outfile" 2>/dev/null || echo "")
 
-    if [[ "$cost" != "n/a" ]]; then
-      # jq, not bc: bc is not in the devcontainer, so the total stayed 0.
-      TOTAL_COST=$(jq -n --argjson a "$TOTAL_COST" --argjson b "$cost" '($a + $b) * 1e6 | round / 1e6' \
-        2>/dev/null || echo "$TOTAL_COST")
+  fi
+  if [[ "$cost" != "n/a" ]]; then
+    # jq, not bc: bc is not in the devcontainer, so the total stayed 0.
+    if new_total=$(jq -n --argjson a "$TOTAL_COST" --argjson b "$cost" '($a + $b) * 1e6 | round / 1e6' 2>/dev/null); then
+      TOTAL_COST="$new_total"
+    else
+      UNCOUNTED=$((UNCOUNTED + 1))
     fi
+  else
+    UNCOUNTED=$((UNCOUNTED + 1))
   fi
 
   printf "%-30s %-8s \$%-8s %s\n" "$name" "$status" "$cost" "${result_preview:0:60}"
@@ -351,7 +424,12 @@ if [[ "$FAILURES" -gt 0 ]]; then
 else
   success "Failures:       $FAILURES"
 fi
-info "Total cost:     \$${TOTAL_COST}"
+if [[ "$UNCOUNTED" -gt 0 ]]; then
+  warn "Total cost:     \$${TOTAL_COST} is a lower bound: ${UNCOUNTED} run(s) without a readable cost"
+else
+  info "Total cost:     \$${TOTAL_COST}"
+fi
 info "Results in:     $OUTPUT_DIR"
 
-exit "$FAILURES"
+# An exit status wraps at 256, so 256 failures would read as success.
+exit "$(( FAILURES > 255 ? 255 : FAILURES ))"

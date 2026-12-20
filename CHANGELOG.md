@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `scripts/cc-parallel.sh`: bare runs (security presets and `--bare`) export
+  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` so `ANTHROPIC_API_KEY` is removed from the Bash tool's
+  environment (env-vars docs; effect with `--bare` untested). The bypassPermissions guard no longer
+  fails open: with jq missing or the user settings file unreadable or malformed it stops with the
+  reason unless `--permission-mode` is given. A whitespace-only `ANTHROPIC_API_KEY` counts as unset.
+  `docs/context-hygiene.md` and `README.md` state what bare mode leaves in place (project `env`
+  block, settings helpers) and drops (user-level hooks). Tests for the validate preset and the
+  override case now run in a temp dir and assert return codes (#121).
+
 ### Changed
 
 - `docs/pat-scoping.md`: new "Least-privilege setup" section that owns the token setup: keep the
@@ -29,6 +40,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#116).
 
 ### Fixed
+
+- `scripts/cc-parallel.sh` follow-ups from the #120 review (#121):
+  - `--help` and `-h` print the usage and exit 0.
+  - `--output-dir` and `--preset` without a value print the `needs a value` message instead of
+    dying with `$2: unbound variable`.
+  - Two targets with the same folder name no longer share a result file; the later one is stored
+    as `<name>-2`, and so on.
+  - When every target directory is missing the script says so and exits 1 instead of dying with
+    `PIDS: unbound variable`.
+  - The exit status is the number of failed runs capped at 255; 256 failures no longer read as success.
+  - A run whose cost cannot be read as one number (trailing text, two JSON documents, no field) is
+    counted, and the total is shown as a lower bound with a warning.
+  - The `security-pr` and `security-all` presets pass `--bare`, so a run does not load the hooks and
+    MCP servers of the repo under review. Bare mode ignores the claude.ai login, the Console login and
+    `CLAUDE_CODE_OAUTH_TOKEN`, so the script exits early with a message when `ANTHROPIC_API_KEY` is not
+    set (also for an explicit `--bare`).
+  - A run without a preset and without `--permission-mode` is refused when the user settings file sets
+    `permissions.defaultMode` to `bypassPermissions`. The docs do not say whether that setting applies
+    to `claude -p` (unverified), so the script does not rely on it. It reads the user file only: a
+    guard-rail for the operator, not a boundary. Presets and `--permission-mode` pass a mode explicitly.
 
 - `scripts/dependabot_fixed.py`: a range with an unknown clause after a clause the version already
   fails (`>= 1.0.0, ~> 2.0` for 0.5.0) was tagged `fixed-on-main`. Every clause is now parsed
@@ -106,7 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--jobs N` (default 2) runs at most N repos at once, so parallel installs can't fill a small disk.
   Without a preset, `--permission-mode` and `--allowed-tools` pass a permission setup through
   (`bypassPermissions` is refused; presets keep their own flags and reject both options). Every
-  run gets `--permission-prompts none`, so a call that would prompt is denied and not retried;
+  run gets `--permission-prompts none`, so a call that would prompt is denied unless a
+  `PermissionRequest` hook allows it, and not retried;
   this needs Claude Code v2.1.259 or later. An option value that starts with `-` is refused, so
   it can't reach the CLI as a flag of its own. `scripts/test_cc_parallel.py` runs the script
   against a stub `claude`. Refs #92.
