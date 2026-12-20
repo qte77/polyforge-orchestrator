@@ -281,7 +281,8 @@ class CcParallelTest(unittest.TestCase):
             with self.subTest(args=args):
                 r = self.run_script(*args, key="")
                 self.assertNotEqual(r.returncode, 0)
-                self.assertIn("ANTHROPIC_API_KEY", r.stderr)
+                self.assertIn("needs ANTHROPIC_API_KEY set", r.stderr)
+                self.assertNotIn("unbound variable", r.stderr)
                 self.assertEqual(self.calls(), {})
 
     def write_user_settings(self, mode):

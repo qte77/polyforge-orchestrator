@@ -240,7 +240,8 @@ esac
 # (https://code.claude.com/docs/en/headless#start-faster-with-bare-mode), so fail
 # here instead of starting runs that cannot sign in. A whitespace-only key counts as unset.
 if [[ -n "$BARE" ]]; then
-  if [[ -z "${ANTHROPIC_API_KEY//[[:space:]]/}" ]]; then
+  api_key="${ANTHROPIC_API_KEY:-}"
+  if [[ -z "${api_key//[[:space:]]/}" ]]; then
     error "--bare needs ANTHROPIC_API_KEY set: bare mode ignores the claude.ai login, the Console login and CLAUDE_CODE_OAUTH_TOKEN. (The security presets pass --bare.)"
     exit 1
   fi
@@ -249,6 +250,7 @@ if [[ -n "$BARE" ]]; then
   # from Bash commands, hooks and stdio MCP servers; Claude Code keeps it for
   # its own API calls (https://code.claude.com/docs/en/env-vars). It does not
   # remove GitHub tokens. Its effect together with --bare is untested.
+  unset api_key
   export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
 fi
 
