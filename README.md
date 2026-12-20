@@ -49,7 +49,10 @@ python3 scripts/actions_policy.py               # Actions policy drift, public r
 ```
 
 `cc-parallel.sh` needs Claude Code v2.1.259 or later (every run passes
-`--permission-prompts none`).
+`--permission-prompts none`). The security presets (and `--bare`) run in bare mode: the repo's
+hooks and MCP servers do not load, and it needs `ANTHROPIC_API_KEY` because bare mode ignores the
+claude.ai login. The script exits early with a message when the key is missing. The exit status is the
+number of failed runs, at most 255.
 
 Repos: edit `config/repos.conf`. Credentials: set `GH_PAT` as Codespace secret.
 Setup lifecycle (`make setup_all` on create, `make setup_repos` on attach): see
