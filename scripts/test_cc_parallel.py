@@ -31,6 +31,20 @@ STUB = textwrap.dedent("""\
         print(os.environ["STUB_RAW"])
     else:
         print(json.dumps({"total_cost_usd": 0.01, "result": "done"}))
+    # Optional scripted edits, keyed by repo folder name: STUB_ACTIONS='{"repo0": [["write", "a", "x"]]}'
+    import subprocess
+    git = ["git", "-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t"]
+    for op, *a in json.loads(os.environ.get("STUB_ACTIONS", "{}")).get(name, []):
+        if op == "write":
+            os.makedirs(os.path.dirname(a[0]) or ".", exist_ok=True)
+            open(a[0], "w").write(a[1])
+        elif op == "add":
+            subprocess.run(["git", "add", "-A"], check=True)
+        elif op == "commit":
+            subprocess.run(git + ["add", "-A"], check=True)
+            subprocess.run(git + ["commit", "-q", "-m", a[0]], check=True)
+        elif op == "rm":
+            os.remove(a[0])
     sys.exit(1 if name in os.environ.get("STUB_FAIL", "").split(",") else 0)
     """)
 
@@ -58,10 +72,12 @@ class CcParallelTest(unittest.TestCase):
             paths.append(str(p))
         return paths
 
-    def run_script(self, *args, sleep="0", fail="", raw="", key="test-key", home=None, outdir=True, path=None):
+    def run_script(self, *args, sleep="0", fail="", raw="", key="test-key", home=None, outdir=True, path=None,
+                   actions=None):
         # HOME points at an empty temp dir so the operator's own settings never leak in.
         env = dict(os.environ, PATH=path or f"{self.bin}:{os.environ['PATH']}", STUB_LOG=str(self.log),
                    STUB_SLEEP=sleep, STUB_FAIL=fail, STUB_RAW=raw,
+                   STUB_ACTIONS=json.dumps(actions or {}),
                    HOME=str(home or self.root / "home"))
         env.pop("CLAUDE_CONFIG_DIR", None)
         env.pop("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", None)
@@ -206,7 +222,7 @@ class CcParallelTest(unittest.TestCase):
         b.mkdir(parents=True)
         r = self.run_script("--jobs", "1", "do it", str(a), str(b), fail="proj")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertEqual(len(list(self.out.glob("*.json"))), 2)
+        self.assertEqual(len(list(self.out.glob("*.json"))) - len(list(self.out.glob("*.check.json"))), 2)
         self.assertEqual(len(list(self.out.glob("*.log"))), 2)
         self.assertEqual(len(re.findall(r"proj\S*\s+FAILED", r.stdout)), 2, r.stdout)
 
@@ -348,6 +364,184 @@ class CcParallelTest(unittest.TestCase):
         self.write_user_settings("acceptEdits")
         r = self.run_script("do it", *self.repos(1))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    # Independent result check: the script inspects each repo itself after the run.
+
+    GIT = ["git", "-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t"]
+
+    def git_repo(self, name, makefile=None, files=None):
+        p = self.root / name
+        p.mkdir()
+        subprocess.run(["git", "init", "-q", str(p)], check=True)
+        (p / "README").write_text("hi\n")
+        if makefile is not None:
+            (p / "Makefile").write_text(makefile)
+        for rel, text in (files or {}).items():
+            (p / rel).parent.mkdir(parents=True, exist_ok=True)
+            (p / rel).write_text(text)
+        subprocess.run(self.GIT + ["-C", str(p), "add", "-A"], check=True)
+        subprocess.run(self.GIT + ["-C", str(p), "commit", "-q", "-m", "init"], check=True)
+        return str(p)
+
+    def evidence(self, name):
+        return json.loads((self.out / f"{name}.check.json").read_text())
+
+    def check_column(self, stdout, name):
+        m = re.search(rf"^{re.escape(name)}\s+(OK|FAILED)\s+(PASSED|FAILED|FLAGGED|SKIPPED)\b", stdout, re.M)
+        self.assertIsNotNone(m, stdout)
+        return m.group(1), m.group(2)
+
+    def test_clean_noop_run_is_skipped(self):
+        repo = self.git_repo("repo0")
+        r = self.run_script("do it", repo)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.check_column(r.stdout, "repo0"), ("OK", "SKIPPED"))
+        ev = self.evidence("repo0")
+        self.assertEqual(ev["check"], "SKIPPED")
+        self.assertEqual(ev["changed_files"], [])
+        self.assertEqual(ev["head_before"], ev["head_after"])
+        self.assertEqual(ev["validate"]["status"], "skipped")
+        self.assertEqual((ev["insertions"], ev["deletions"]), (0, 0))
+
+    def test_edit_with_passing_validate_is_passed_and_listed(self):
+        repo = self.git_repo("repo0", makefile="validate:\n\t@echo validating-ok\n")
+        r = self.run_script("do it", repo, actions={"repo0": [["write", "src/a.txt", "one\ntwo\n"]]})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.check_column(r.stdout, "repo0"), ("OK", "PASSED"))
+        ev = self.evidence("repo0")
+        self.assertEqual(ev["changed_files"], ["src/a.txt"])
+        self.assertEqual((ev["insertions"], ev["deletions"]), (2, 0))
+        self.assertEqual(ev["protected_paths"], [])
+        self.assertEqual(ev["agent_exit"], 0)
+        self.assertEqual(ev["validate"]["status"], "ran")
+        self.assertEqual(ev["validate"]["exit_code"], 0)
+        self.assertIn("validating-ok", ev["validate"]["output_tail"])
+
+    def test_failing_validate_fails_the_check_and_the_exit_status(self):
+        lines = "".join(f"\t@echo line{i}\n" for i in range(30))
+        repo = self.git_repo("repo0", makefile="validate:\n" + lines + "\t@echo boom; exit 3\n")
+        r = self.run_script("do it", repo, actions={"repo0": [["write", "a.txt", "x\n"]]})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(self.check_column(r.stdout, "repo0"), ("OK", "FAILED"))
+        v = self.evidence("repo0")["validate"]
+        self.assertEqual((v["status"], v["exit_code"]), ("ran", 2))  # make exits 2 when a recipe fails
+        self.assertIn("boom", v["output_tail"])
+        self.assertNotIn("line5\n", v["output_tail"])  # only the last 20 lines
+        self.assertLessEqual(len(v["output_tail"].splitlines()), 20)
+
+    def test_protected_paths_are_flagged(self):
+        cases = {
+            "wf": ".github/workflows/ci.yml",
+            "settings": ".claude/settings.local.json",
+            "mcp": ".mcp.json",
+            "lic": "LICENSE.md",
+            "licence": "sub/LICENCE",
+            "mig": "db/migrations/001_init.sql",
+            "owners": ".github/CODEOWNERS",
+        }
+        repos = [self.git_repo(n) for n in cases]
+        r = self.run_script("--jobs", "4", "do it", *repos,
+                            actions={n: [["write", path, "x\n"]] for n, path in cases.items()})
+        self.assertEqual(r.returncode, len(cases), r.stdout + r.stderr)
+        for n, path in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(self.check_column(r.stdout, n), ("OK", "FLAGGED"))
+                self.assertEqual(self.evidence(n)["protected_paths"], [path])
+
+    def test_unprotected_lookalikes_are_not_flagged(self):
+        repo = self.git_repo("repo0")
+        paths = ["docs/migrations-notes.md", ".github/workflow.yml", "src/settings.json", "NOTLICENSE"]
+        r = self.run_script("do it", repo, actions={"repo0": [["write", p, "x\n"] for p in paths]})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.evidence("repo0")["protected_paths"], [])
+        self.assertEqual(self.check_column(r.stdout, "repo0"), ("OK", "PASSED"))
+
+    def test_flag_takes_second_place_to_failed_validate(self):
+        repo = self.git_repo("repo0", makefile="validate:\n\t@exit 1\n")
+        r = self.run_script("do it", repo, actions={"repo0": [["write", ".github/workflows/x.yml", "x\n"]]})
+        self.assertEqual(self.check_column(r.stdout, "repo0"), ("OK", "FAILED"))
+        self.assertEqual(self.evidence("repo0")["protected_paths"], [".github/workflows/x.yml"])
+
+    def test_security_presets_run_no_make_and_fail_on_any_change(self):
+        marker = self.root / "marker"
+        mk = f"validate:\n\t@echo ran > {marker}\n"
+        for preset in ("security-all", "security-pr"):
+            for label, ops, check, rc in (
+                ("untouched", [], "PASSED", 0),
+                ("edit", [["write", "a.txt", "x\n"]], "FAILED", 1),
+                ("commit", [["write", "a.txt", "x\n"], ["commit", "m"]], "FAILED", 1),
+            ):
+                with self.subTest(preset=preset, case=label):
+                    repo = self.git_repo("repo0", makefile=mk)
+                    r = self.run_script("--preset", preset, repo, actions={"repo0": ops})
+                    self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
+                    self.assertEqual(self.check_column(r.stdout, "repo0"), ("OK", check))
+                    self.assertFalse(marker.exists(), "make ran in a security preset")
+                    ev = self.evidence("repo0")
+                    self.assertEqual(ev["preset"], preset)
+                    self.assertEqual(ev["validate"]["status"], "skipped")
+                    subprocess.run(["rm", "-rf", repo], check=True)
+
+    def test_security_edit_to_an_already_dirty_file_fails(self):
+        repo = self.git_repo("repo0")
+        (Path(repo) / "README").write_text("dirty before\n")
+        r = self.run_script("--preset", "security-pr", repo, actions={"repo0": [["write", "README", "dirty after\n"]]})
+        self.assertEqual(self.check_column(r.stdout, "repo0"), ("OK", "FAILED"))
+
+    def test_committed_changes_are_listed_with_both_heads(self):
+        repo = self.git_repo("repo0")
+        r = self.run_script("do it", repo, actions={"repo0": [["write", "n.txt", "a\nb\nc\n"], ["commit", "m"]]})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        ev = self.evidence("repo0")
+        self.assertNotEqual(ev["head_before"], ev["head_after"])
+        self.assertEqual(ev["changed_files"], ["n.txt"])
+        self.assertEqual(ev["insertions"], 3)
+
+    def test_deletions_and_staged_changes_are_counted(self):
+        repo = self.git_repo("repo0")
+        r = self.run_script("do it", repo, actions={"repo0": [["rm", "README"], ["write", "s.txt", "x\n"], ["add"]]})
+        ev = self.evidence("repo0")
+        self.assertEqual(ev["changed_files"], ["README", "s.txt"])
+        self.assertEqual((ev["insertions"], ev["deletions"]), (1, 1))
+
+    def test_state_that_was_dirty_before_the_run_is_not_blamed_on_it(self):
+        repo = self.git_repo("repo0")
+        wf = Path(repo) / ".github" / "workflows"
+        wf.mkdir(parents=True)
+        (wf / "old.yml").write_text("x\n")
+        r = self.run_script("do it", repo)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        ev = self.evidence("repo0")
+        self.assertEqual(ev["changed_files"], [])
+        self.assertEqual(self.check_column(r.stdout, "repo0"), ("OK", "SKIPPED"))
+
+    def test_evidence_is_valid_json_for_awkward_paths(self):
+        repo = self.git_repo("repo0", makefile="validate:\n\t@echo 'say \"hi\"'\n")
+        weird = ['we"ird name.txt', "back\\slash.txt", ".github/workflows/q\"uote.yml"]
+        r = self.run_script("do it", repo, actions={"repo0": [["write", p, "x\n"] for p in weird]})
+        self.assertEqual(self.check_column(r.stdout, "repo0")[1], "FLAGGED")
+        ev = self.evidence("repo0")
+        self.assertEqual(sorted(ev["changed_files"]), sorted(weird))
+        self.assertEqual(ev["protected_paths"], [".github/workflows/q\"uote.yml"])
+        self.assertIn('say "hi"', ev["validate"]["output_tail"])
+
+    def test_agent_failure_alone_still_fails_the_run(self):
+        repo = self.git_repo("repo0")
+        r = self.run_script("do it", repo, fail="repo0")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(self.check_column(r.stdout, "repo0"), ("FAILED", "SKIPPED"))
+        self.assertEqual(self.evidence("repo0")["agent_exit"], 1)
+
+    def test_a_run_failing_both_ways_counts_once(self):
+        repo = self.git_repo("repo0", makefile="validate:\n\t@exit 1\n")
+        r = self.run_script("do it", repo, fail="repo0", actions={"repo0": [["write", "a", "x\n"]]})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    def test_non_git_target_is_skipped_not_crashed(self):
+        r = self.run_script("do it", *self.repos(1))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.check_column(r.stdout, "repo0"), ("OK", "SKIPPED"))
+        self.assertFalse(self.evidence("repo0")["git"])
 
 
 if __name__ == "__main__":

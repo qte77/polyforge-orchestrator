@@ -21,7 +21,21 @@
 # Needs Claude Code v2.1.259 or later: every run passes --permission-prompts none,
 # which older versions reject as an unknown option.
 #
-# Exit status: 0 when every run succeeded, else the number of failed runs, capped at 255.
+# Independent result check: after each run the script looks at the repo itself and writes
+# <name>.check.json next to the run's <name>.json. It records HEAD and `git status` before the
+# run, then the changed files (commits, staged, unstaged, untracked), the insertions and
+# deletions against the recorded HEAD, and which changed paths are protected (see
+# PROTECTED_PATTERNS below). Without a security preset, `make validate` runs in the repo when
+# its Makefile has that target. The security presets run no repo code: the check only compares
+# the working tree and HEAD with their state before the run. The summary table shows the agent
+# column (OK or FAILED, from the process exit) apart from the check column:
+#   PASSED   validate passed, or the tree is unchanged under a security preset
+#   FAILED   validate failed, or a security run changed the tree
+#   FLAGGED  a protected path changed
+#   SKIPPED  nothing to check and nothing changed (also: the target is not a git repo)
+#
+# Exit status: 0 when every run succeeded, else the number of failed runs, capped at 255. A run
+# failed when the agent failed or its check is FAILED or FLAGGED.
 #
 # Presets:
 #   validate     — Run `make validate` on all repos that have a Makefile
@@ -58,6 +72,18 @@ PROMPT=""
 PRESET=""
 BARE=""
 TARGET_REPOS=()
+# Changed paths that make a run FLAGGED. Matched with bash glob patterns (where * also
+# matches "/") against "/<path relative to the repo>", so each pattern starts with "*/".
+PROTECTED_PATTERNS=(
+  '*/.github/workflows/*'
+  '*/.claude/settings*.json'
+  '*/.mcp.json'
+  '*/LICENSE*'
+  '*/LICENCE*'
+  '*/migrations/*'
+  '*/CODEOWNERS'
+)
+CHECK_TAIL_LINES=20
 # Per-preset least-privilege permission flags for the spawned `claude -p`
 # (see https://code.claude.com/docs/en/permission-modes, verified 2026-10-23).
 # `claude -p` starts in Manual mode when no mode is set (CC v2.1.302+), and
@@ -325,6 +351,143 @@ info "Jobs:       $JOBS at once"
 info "Output:     $OUTPUT_DIR"
 echo ""
 
+# --- Independent result check -------------------------------------------------------------
+# All of these run inside the per-repo subshell, in the repo's directory.
+
+is_protected() {
+  local pat
+  for pat in "${PROTECTED_PATTERNS[@]}"; do
+    # shellcheck disable=SC2254  # the pattern is meant to be a glob
+    case "/$1" in $pat) return 0 ;; esac
+  done
+  return 1
+}
+
+# Content id of a working-tree path, or "gone" when it no longer exists.
+path_id() {
+  if [[ -f "$1" || -L "$1" ]]; then git hash-object -- "$1" 2>/dev/null || echo "unreadable"; else echo "gone"; fi
+}
+
+# Fill the named associative array with path -> content id for every path that is dirty:
+# staged, unstaged or untracked. Paths come NUL-separated, so any name is safe.
+snapshot_dirty() {
+  local -n _snap="$1"
+  local p
+  _snap=()
+  while IFS= read -r -d '' p; do
+    [[ -n "$p" ]] && _snap["$p"]="$(path_id "$p")"
+  done < <({
+    git diff --relative --name-only -z HEAD 2>/dev/null || git diff --relative --cached --name-only -z
+    git ls-files -z --others --exclude-standard
+  })
+}
+
+# Run the independent check for one repo and write its evidence file.
+# Args: name repo preset agent_exit head_before status_before; the dirty-path snapshot
+# of "before" is passed in the global array CHECK_BEFORE_SNAP.
+run_check() {
+  local name="$1" repo="$2" preset="$3" agent_exit="$4" head_before="$5" status_before="$6"
+  local evidence="${OUTPUT_DIR}/${name}.check.json"
+  local is_git=true head_after="" status_after="" p
+  local -A after_snap=() changed=() untracked=()
+  local -a changed_list=() protected_list=()
+  local ins=0 del=0 a d _rest
+  local validate_status="skipped" validate_reason="" validate_exit="null" validate_tail=""
+  local check="SKIPPED"
+
+  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    is_git=false
+  else
+    head_after="$(git rev-parse --verify -q HEAD 2>/dev/null || true)"
+    status_after="$(git status --porcelain 2>/dev/null || true)"
+    snapshot_dirty after_snap
+    # Commits made during the run (an unborn HEAD counts every committed file).
+    if [[ "$head_after" != "$head_before" && -n "$head_after" ]]; then
+      if [[ -n "$head_before" ]]; then
+        while IFS= read -r -d '' p; do changed["$p"]=1; done < <(git diff --relative --name-only -z "$head_before" "$head_after")
+      else
+        while IFS= read -r -d '' p; do changed["$p"]=1; done < <(git ls-tree -r --name-only -z "$head_after")
+      fi
+    fi
+    # Dirty paths whose content differs from before, and paths that were dirty and no longer are.
+    for p in "${!after_snap[@]}"; do
+      [[ "${CHECK_BEFORE_SNAP[$p]:-}" == "${after_snap[$p]}" ]] || changed["$p"]=1
+    done
+    for p in "${!CHECK_BEFORE_SNAP[@]}"; do
+      [[ -n "${after_snap[$p]:-}" ]] || changed["$p"]=1
+    done
+    while IFS= read -r -d '' p; do untracked["$p"]=1; done < <(git ls-files -z --others --exclude-standard)
+    if (( ${#changed[@]} > 0 )); then
+      mapfile -d '' -t changed_list < <(printf '%s\0' "${!changed[@]}" | sort -z)
+    fi
+    # Insertions and deletions against the recorded HEAD (binary files count 0), plus the
+    # lines of changed untracked files. Edits that were uncommitted before the run are in there too.
+    while IFS=$'\t' read -r a d _rest; do
+      [[ "$a" =~ ^[0-9]+$ ]] && ins=$((ins + a))
+      [[ "$d" =~ ^[0-9]+$ ]] && del=$((del + d))
+    done < <(git diff --relative --numstat "${head_before:-$(git hash-object -t tree /dev/null)}" 2>/dev/null || true)
+    for p in "${changed_list[@]}"; do
+      if [[ -n "${untracked[$p]:-}" && -f "$p" ]]; then
+        a="$(wc -l < "$p")"
+        ins=$((ins + a))
+      fi
+    done
+    for p in "${changed_list[@]}"; do
+      is_protected "$p" && protected_list+=("$p")
+    done
+  fi
+
+  local security=false
+  [[ "$preset" == security-all || "$preset" == security-pr ]] && security=true
+
+  if $security; then
+    validate_reason="security preset: no repo code is run"
+    if $is_git && { [[ "$head_after" != "$head_before" || "$status_after" != "$status_before" ]] || (( ${#changed_list[@]} > 0 )); }; then
+      check="FAILED"
+    elif $is_git; then
+      check="PASSED"
+    fi
+  else
+    if [[ -f Makefile ]] && grep -Eq '^validate[[:space:]]*:([^=]|$)' Makefile; then
+      validate_status="ran"
+      local vlog="${OUTPUT_DIR}/${name}.validate.log"
+      validate_exit=0
+      make validate >"$vlog" 2>&1 </dev/null || validate_exit=$?
+      validate_tail="$(tail -n "$CHECK_TAIL_LINES" "$vlog")"
+    else
+      validate_reason="no validate target in the Makefile"
+    fi
+    if [[ "$validate_status" == ran && "$validate_exit" != 0 ]]; then
+      check="FAILED"
+    elif (( ${#protected_list[@]} > 0 )); then
+      check="FLAGGED"
+    elif [[ "$validate_status" == ran || ${#changed_list[@]} -gt 0 ]]; then
+      check="PASSED"
+    fi
+  fi
+
+  local changed_json protected_json
+  changed_json="$(jq -n '$ARGS.positional' --args "${changed_list[@]}")"
+  protected_json="$(jq -n '$ARGS.positional' --args "${protected_list[@]}")"
+  jq -n \
+    --arg repo "$repo" --arg name "$name" --arg preset "$preset" \
+    --argjson agent_exit "$agent_exit" --argjson git "$is_git" \
+    --arg head_before "$head_before" --arg head_after "$head_after" \
+    --argjson changed "$changed_json" --argjson protected "$protected_json" \
+    --argjson ins "$ins" --argjson del "$del" \
+    --arg v_status "$validate_status" --arg v_reason "$validate_reason" \
+    --argjson v_exit "$validate_exit" --arg v_tail "$validate_tail" \
+    --arg check "$check" \
+    '{repo: $repo, name: $name, preset: (if $preset == "" then null else $preset end),
+      agent_exit: $agent_exit, git: $git,
+      head_before: (if $head_before == "" then null else $head_before end),
+      head_after: (if $head_after == "" then null else $head_after end),
+      changed_files: $changed, insertions: $ins, deletions: $del, protected_paths: $protected,
+      validate: ({status: $v_status}
+        + (if $v_status == "ran" then {exit_code: $v_exit, output_tail: $v_tail} else {reason: $v_reason} end)),
+      check: $check}' > "$evidence"
+}
+
 # Track PIDs for wait
 declare -A PIDS=()
 
@@ -356,13 +519,26 @@ for repo in "${TARGET_REPOS[@]}"; do
 
   (
     cd "$repo"
+    # Record the repo's state first; the check after the run compares against it.
+    head_before="" status_before=""
+    declare -A CHECK_BEFORE_SNAP=()
+    if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      head_before="$(git rev-parse --verify -q HEAD 2>/dev/null || true)"
+      status_before="$(git status --porcelain 2>/dev/null || true)"
+      snapshot_dirty CHECK_BEFORE_SNAP
+    fi
+    agent_exit=0
     claude -p "$PROMPT" \
       --output-format json \
       --max-turns "$MAX_TURNS" \
       --max-budget-usd "$MAX_BUDGET_USD" \
       --permission-prompts none ${BARE} \
       "${PERM_ARGS[@]}" \
-      > "$outfile" 2>"$logfile"
+      > "$outfile" 2>"$logfile" || agent_exit=$?
+    # A check that cannot write its evidence leaves no file; the summary then reads FAILED.
+    run_check "$name" "$repo" "$PRESET" "$agent_exit" "$head_before" "$status_before" \
+      2>>"$logfile" || true
+    exit "$agent_exit"
   ) &
   PIDS[$name]=$!
 done
@@ -375,6 +551,7 @@ fi
 echo ""
 info "Waiting for ${#PIDS[@]} instances..."
 echo ""
+printf "%-30s %-8s %-8s %-9s %s\n" "REPO" "AGENT" "CHECK" "COST" "RESULT"
 
 # Collect results
 TOTAL_COST=0
@@ -385,12 +562,18 @@ for name in "${!PIDS[@]}"; do
   pid="${PIDS[$name]}"
   outfile="${OUTPUT_DIR}/${name}.json"
 
+  failed=false
   if wait "$pid"; then
     status="OK"
   else
     status="FAILED"
-    FAILURES=$((FAILURES + 1))
+    failed=true
   fi
+
+  # The check's verdict comes from the evidence file; a missing or unreadable one fails closed.
+  check="$(jq -r '.check // "FAILED"' "${OUTPUT_DIR}/${name}.check.json" 2>/dev/null || echo FAILED)"
+  case "$check" in PASSED|SKIPPED) ;; *) failed=true ;; esac
+  $failed && FAILURES=$((FAILURES + 1))
 
   # Extract cost and result summary from JSON output
   cost="n/a"
@@ -413,7 +596,7 @@ for name in "${!PIDS[@]}"; do
     UNCOUNTED=$((UNCOUNTED + 1))
   fi
 
-  printf "%-30s %-8s \$%-8s %s\n" "$name" "$status" "$cost" "${result_preview:0:60}"
+  printf "%-30s %-8s %-8s \$%-8s %s\n" "$name" "$status" "$check" "$cost" "${result_preview:0:60}"
 done
 
 echo ""

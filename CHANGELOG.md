@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/cc-parallel.sh`: an independent result check after each run. The script records each
+  repo's HEAD and `git status` before the run, then writes `<repo>.check.json` with the changed
+  files, insertions and deletions, the protected paths hit (`PROTECTED_PATTERNS`: workflows,
+  `.claude/settings*.json`, `.mcp.json`, `LICENSE*`/`LICENCE*`, `migrations/`, `CODEOWNERS`) and,
+  outside the security presets, the result of `make validate` when the repo has that target. The
+  security presets run no repo code and only check that the tree and HEAD are unchanged. The
+  summary table gains a check column (PASSED, FAILED, FLAGGED, SKIPPED); a run now also counts as
+  failed when its check is FAILED or FLAGGED.
+
 ### Security
 
 - `scripts/cc-parallel.sh`: bare runs (security presets and `--bare`) export

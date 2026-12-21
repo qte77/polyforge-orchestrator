@@ -54,8 +54,20 @@ hooks and MCP servers do not load (so neither do your own user-level hooks, and 
 block still applies), and it needs `ANTHROPIC_API_KEY` because bare mode ignores the claude.ai
 login. The script exits early with a message when the key is missing or blank, and sets
 `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` so the key is not passed to the Bash tool. See
-[context hygiene](docs/context-hygiene.md#cc-parallelsh---bare-pass-through). The exit status is the
-number of failed runs, at most 255.
+[context hygiene](docs/context-hygiene.md#cc-parallelsh---bare-pass-through).
+
+The script does not take a run's word for its result. After each run it checks the repo itself and
+writes `<repo>.check.json` next to the run's `<repo>.json`: HEAD before and after, the changed files
+(commits, staged, unstaged and untracked), insertions and deletions, and which changed paths are
+protected (workflow files, `.claude/settings*.json`, `.mcp.json`, `LICENSE*`/`LICENCE*`,
+`migrations/` directories, `CODEOWNERS`; the list is `PROTECTED_PATTERNS` in the script). Outside the
+security presets it also runs `make validate` in the repo when the Makefile has that target and
+records the exit code and the last 20 lines. The security presets run no repo code: the check only
+confirms that the working tree and HEAD are unchanged. The summary table has an agent column (`OK` or
+`FAILED`) and a check column: `PASSED`, `FAILED` (validate failed, or a security run changed the
+tree), `FLAGGED` (a protected path changed) or `SKIPPED` (nothing to check, nothing changed, or the
+target is not a git repo). The exit status is the number of failed runs, at most 255; a run failed
+when the agent failed or its check is `FAILED` or `FLAGGED`.
 
 Repos: edit `config/repos.conf`. Credentials: set `GH_PAT` as Codespace secret.
 Setup lifecycle (`make setup_all` on create, `make setup_repos` on attach): see
