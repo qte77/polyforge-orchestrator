@@ -20,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 SCRIPT = Path(__file__).parent / "merge_check.py"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 OTHER = "f" * 40
+BASE_SHA = "a" * 40
+TIP = "b" * 40
 API = "repos/acme/widget"
 PR = f"{API}/pulls/7"
 RULES = f"{API}/rules/branches/main?per_page=100&page=1"
@@ -61,11 +63,14 @@ STUB = textwrap.dedent("""\
 
 def pr_body(**over):
     pr = {"number": 7, "state": "open", "draft": False, "title": "feat: add a thing", "body": "Adds it.",
-          "head": {"sha": SHA, "ref": "feat/thing"},
-          "base": {"ref": "main", "repo": {"default_branch": "main"}},
+          "head": {"sha": SHA, "ref": "feat/thing", "repo": {"full_name": "acme/widget"}},
+          "base": {"ref": "main", "sha": BASE_SHA,
+                   "repo": {"default_branch": "main", "full_name": "acme/widget"}},
           "user": {"login": "dev", "type": "User"},
           "mergeable": True, "mergeable_state": "clean", "changed_files": 1, "commits": 1}
-    pr.update(over)
+    for key, value in over.items():
+        # head and base are merged, so a test changes one field and keeps the rest.
+        pr[key] = {**pr[key], **value} if key in ("head", "base") else value
     return pr
 
 
@@ -104,7 +109,7 @@ def green():
         STATUS: {"state": "pending", **listing("statuses")},
         WFRUNS: listing("workflow_runs", {"id": 501, "name": "ci", "status": "completed"}),
         JOBS: listing("jobs", {"id": 1}),
-        COMPARE: {"behind_by": 0},
+        COMPARE: {"behind_by": 0, "base_commit": {"sha": TIP}},
         FILES: [{"filename": "src/a.py", "status": "modified"}],
         COMMITS: [{"commit": {"message": "feat: add a thing"}, "author": {"type": "User"}}],
         VIEW: {"closingIssuesReferences": []},
@@ -213,10 +218,47 @@ class HeadTest(Base):
 
     def test_head_or_base_moving_during_the_run(self):
         for later in (pr_body(head={"sha": OTHER}),
-                      pr_body(base={"ref": "dev", "repo": {"default_branch": "main"}})):
+                      pr_body(base={"ref": "dev"})):
             routes = green()
             routes[PR] = {"__seq__": [pr_body(), later]}
             self.assert_owner(routes, "recheck", "failed")
+
+    def test_base_sha_or_base_tip_moving_during_the_run(self):
+        routes = green()
+        routes[PR] = {"__seq__": [pr_body(), pr_body(base={"sha": OTHER})]}
+        self.assert_owner(routes, "recheck", "failed", "head or base moved while checking; run again")
+        routes = green()
+        routes[COMPARE] = {"__seq__": [green()[COMPARE], {"behind_by": 1, "base_commit": {"sha": OTHER}}]}
+        self.assert_owner(routes, "recheck", "failed", "head or base moved while checking; run again")
+
+    def test_recheck_names_what_it_compared(self):
+        p = self.assert_ready(green())
+        self.assertIn("head, base branch, base SHA and base tip unchanged",
+                      [r[4] for r in self.rows(p) if r[2] == "recheck"])
+
+    def test_recheck_without_a_base_tip_is_not_checked(self):
+        routes = green()
+        routes[COMPARE] = {"behind_by": 0}
+        self.assert_owner(routes, "recheck", "not-checked")
+
+    def test_a_fork_head_goes_to_owner(self):
+        for repo, word in (({"full_name": "someone/widget"}, "someone/widget"), (None, "gone or unreadable"),
+                           ({}, "gone or unreadable")):
+            routes = green()
+            routes[PR] = pr_body(head={"repo": repo})
+            self.assert_owner(routes, "fork", "failed", word)
+
+    def test_author_is_listed_and_a_missing_one_goes_to_owner(self):
+        p = self.assert_ready(green())
+        self.assertIn(["acme/widget", "7", "author", "info", "dev"], self.rows(p))
+        routes = green()
+        routes[PR] = pr_body(user={"login": "a\tb\nverdict", "type": "User"})
+        p = self.assert_ready(routes)
+        self.assertIn(["acme/widget", "7", "author", "info", "a b verdict"], self.rows(p))
+        for user in (None, {"type": "User"}, {"login": None, "type": "User"}):
+            routes = green()
+            routes[PR] = pr_body(user=user)
+            self.assert_owner(routes, "author", "not-checked")
 
     def test_closed_or_draft(self):
         for over, word in (({"state": "closed"}, "closed"), ({"draft": True}, "draft")):
@@ -322,7 +364,7 @@ class RequiredChecksTest(Base):
 
     def test_rules_come_from_the_base_branch(self):
         routes = green()
-        routes[PR] = pr_body(base={"ref": "release/2", "repo": {"default_branch": "main"}})
+        routes[PR] = pr_body(base={"ref": "release/2"})
         self.assert_owner(routes, "base", "failed", "release/2")
         self.assertTrue([c for c in self.calls()
                          if c["args"][-1] == f"{API}/rules/branches/release%2F2?per_page=100&page=1"])
@@ -344,7 +386,7 @@ class RequiredChecksTest(Base):
 class BranchTest(Base):
     def test_behind_the_base(self):
         routes = green()
-        routes[COMPARE] = {"behind_by": 3}
+        routes[COMPARE] = {"behind_by": 3, "base_commit": {"sha": TIP}}
         self.assert_owner(routes, "behind", "failed", "3 commits behind main")
 
     def test_unknown_mergeable_is_retried_then_goes_to_owner(self):

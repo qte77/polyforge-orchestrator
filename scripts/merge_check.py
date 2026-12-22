@@ -150,6 +150,7 @@ class Gate:
         self.api = f"repos/{repo}"
         self.found = []
         self.pr = self.base = None
+        self.tip = None
 
     def row(self, check, status, detail):
         self.found.append((check, status, detail))
@@ -185,6 +186,8 @@ class Gate:
             return self.found
         self.base = self.pr["base"]["ref"]
         self.attempt("head", self.head)
+        self.attempt("fork", self.fork)
+        self.attempt("author", self.author)
         self.attempt("state", self.state)
         rules = self.attempt("required-check", lambda: pages(
             f"{self.api}/rules/branches/{urllib.parse.quote(self.base, safe='')}"))
@@ -208,6 +211,23 @@ class Gate:
             self.row("head", "ok", head)
         else:
             self.row("head", "failed", f"head is {head}, reviewed {self.sha}; review the new head")
+
+    def fork(self):
+        repo = self.pr["head"]["repo"]
+        head = repo.get("full_name") if repo else None
+        base = self.pr["base"]["repo"]["full_name"]
+        if not head:
+            self.row("fork", "failed", "head repository is gone or unreadable")
+        elif head != base:
+            self.row("fork", "failed", f"head is in {head}, a fork of {base}")
+        else:
+            self.row("fork", "ok", f"head is in {base}")
+
+    def author(self):
+        login = self.pr["user"]["login"]
+        if not isinstance(login, str) or not login:
+            raise Unreadable("the PR has no author login")
+        self.row("author", "info", login)
 
     def state(self):
         if self.pr["state"] != "open":
@@ -322,9 +342,13 @@ class Gate:
         else:
             self.row("base", "failed", f"base is {self.base}, not the default branch {default}")
 
+    def compare(self):
+        return get(f"{self.api}/compare/{urllib.parse.quote(self.base)}...{self.sha}?per_page=1")
+
     def behind(self):
-        base = urllib.parse.quote(self.base)
-        behind = get(f"{self.api}/compare/{base}...{self.sha}?per_page=1")["behind_by"]
+        compare = self.compare()
+        behind = compare["behind_by"]
+        self.tip = compare.get("base_commit", {}).get("sha")
         if not isinstance(behind, int):
             raise Unreadable("compare gave no behind_by")
         if behind:
@@ -386,10 +410,15 @@ class Gate:
 
     def recheck(self):
         now = self.read_pr()
-        if (now["head"]["sha"], now["base"]["ref"]) != (self.pr["head"]["sha"], self.base):
+        # base.sha in the PR object can lag the branch, so the branch tip that compare reports is read too.
+        tip = self.compare()["base_commit"]["sha"]
+        if self.tip is None:
+            raise Unreadable("the first compare gave no base tip")
+        seen = [(pr["head"]["sha"], pr["base"]["ref"], pr["base"]["sha"]) for pr in (self.pr, now)]
+        if seen[0] != seen[1] or tip != self.tip:
             self.row("recheck", "failed", "head or base moved while checking; run again")
         else:
-            self.row("recheck", "ok", "head and base unchanged")
+            self.row("recheck", "ok", "head, base branch, base SHA and base tip unchanged")
 
 
 def parse(argv):
