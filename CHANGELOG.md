@@ -13,12 +13,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/merge_check.py`: a read-only, dry-run merge gate (part of #106). Per PR it answers
+  `ready` (with the reviewed SHA to pin the merge to) or `owner` (with the reasons): head moved
+  or in a fork, base moved during the run, required checks of the base branch absent, pending or failed, other checks not green, workflow runs
+  without jobs, a non-default base, behind, not mergeable, protected paths (the list in
+  `cc-parallel.sh`), ruleset bypass, extra approval for unattributed changes and negated closing
+  keywords. A required check that names an app is met only by that app's check runs; a pending one
+  shows its age and after 6 hours the owner action. Anything unreadable goes to the owner.
 - `scripts/cc-parallel.sh`: an independent result check after each run. The script records each
   repo's HEAD and `git status` before the run, then writes `<repo>.check.json` with the changed
   files (tracked and non-ignored), insertions and deletions against the recorded HEAD (uncommitted
   edits from before the run included) and the protected paths hit (`PROTECTED_PATTERNS`: workflows,
   actions, settings, hooks, MCP config, license files, migrations, `CODEOWNERS`, makefiles,
-  git attributes and modules, `CLAUDE.md`, `AGENTS.md`, ignoring case). `--check-validate` also
+  git attributes and modules, `CLAUDE.md`, `AGENTS.md` and the merge gate's own files, ignoring
+  case). `--check-validate` also
   runs `make validate` in the repo afterwards, with an emptied environment and a time limit
   (`CHECK_VALIDATE_TIMEOUT`, 600 s); it is on by default for the `validate` preset only, refused
   for the security presets, and it runs repo code without a sandbox. Output goes to

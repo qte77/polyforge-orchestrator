@@ -29,6 +29,8 @@ devcontainer or vscode workspace.
   repo, `uses:` refs not pinned to a full commit SHA, a default workflow token
   that isn't read-only, and required checks from `config/actions-policy.json`
   missing on the default branch
+- A read-only merge gate (`scripts/merge_check.py`): a dry-run verdict per PR,
+  ready for the owner's merge or back to the owner with the reasons
 
 <details>
   <summary>Workspace preview — multi-repo IDE layout with parallel terminals</summary>
@@ -46,7 +48,31 @@ devcontainer or vscode workspace.
 ./scripts/cc-status.sh
 ./scripts/estate-status.sh --scope public       # GitHub-side estate sweep; private|all also available
 python3 scripts/actions_policy.py               # Actions policy drift, public repos (exit 1 = findings)
+python3 scripts/merge_check.py OWNER/REPO PR REVIEWED_SHA  # dry-run merge gate (exit 1 = owner)
 ```
+
+`merge_check.py` merges, approves and writes nothing. `REVIEWED_SHA` is the full 40-character SHA
+that was reviewed; pin the merge to it. Several PRs take one `OWNER/REPO PR SHA` triple each. It
+prints tab-separated rows (repo, pr, check, status, detail) and a verdict row per PR. `ready` needs:
+the head unchanged and not in a fork, the PR open and not a draft, every check that the base branch
+requires green on that SHA, no other check failed or pending, no workflow run without jobs, the
+default branch as base, not behind it and mergeable, no protected path (the `PROTECTED_PATTERNS`
+list of `cc-parallel.sh`), no ruleset bypass, and no extra approval for unattributed changes. At the
+end the head SHA, base branch, base SHA and base branch tip are read again and must not have moved.
+
+A required check that names an app is met only by that app's check runs, not by a commit status or
+another app's run of the same name. A pending required check shows its age; after 6 hours, or when
+the age is unknown, the row also says what the owner can do. The PR author is listed. Issues the
+merge would close are listed; a negated keyword (which still closes) sends the PR to the owner.
+Anything it cannot read is `not-checked` and also goes to the owner; in particular GitHub returns a
+ruleset's bypass list only to a token with write access to the ruleset.
+
+The gate does not check approvals, code-owner review, signed commits, review thread resolution,
+code scanning results or classic branch protection itself. They reach the verdict only through
+`mergeable_state`, whose values GitHub does not document. The review itself is not checked either:
+that is the job of the reviewer who hands over the SHA. Run the gate from a trusted checkout of the
+default branch, never from the branch of the PR being judged: the script and its protected list are
+read from the checkout. Part of #106.
 
 `cc-parallel.sh` needs Claude Code v2.1.259 or later (every run passes
 `--permission-prompts none`). The security presets (and `--bare`) run in bare mode: the repo's
@@ -63,8 +89,9 @@ deletions against the recorded HEAD (edits that were uncommitted before the run 
 which changed paths are protected: workflow files, `.github/actions/`, `.github/dependabot.yml`,
 `.claude/settings*.json`, `.claude/hooks/`, `.mcp.json`, `LICENSE*`/`LICENCE*`/`COPYING*`,
 `migrations/` directories, `CODEOWNERS`, makefiles and `*.mk`, `.gitattributes`, `.gitmodules`,
-`.githooks/`, `CLAUDE.md` and `AGENTS.md` (matched ignoring case; the list is `PROTECTED_PATTERNS` in
-the script). Every git call of the check runs with fsmonitor and hooks disabled and bare-repo layouts
+`.githooks/`, `CLAUDE.md`, `AGENTS.md` and the merge gate's own files (`scripts/merge_check.py`,
+`scripts/cc-parallel.sh`, their tests, `scripts/actions_policy.py`, `config/actions-policy.json`),
+matched ignoring case; the list is `PROTECTED_PATTERNS` in the script. Every git call of the check runs with fsmonitor and hooks disabled and bare-repo layouts
 refused. Filter drivers that you configured yourself may still run on paths that the repo's
 `.gitattributes` selects.
 
