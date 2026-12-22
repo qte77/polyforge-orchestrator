@@ -54,8 +54,43 @@ hooks and MCP servers do not load (so neither do your own user-level hooks, and 
 block still applies), and it needs `ANTHROPIC_API_KEY` because bare mode ignores the claude.ai
 login. The script exits early with a message when the key is missing or blank, and sets
 `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` so the key is not passed to the Bash tool. See
-[context hygiene](docs/context-hygiene.md#cc-parallelsh---bare-pass-through). The exit status is the
-number of failed runs, at most 255.
+[context hygiene](docs/context-hygiene.md#cc-parallelsh---bare-pass-through).
+
+The script does not take a run's word for its result. After each run it checks the repo itself and
+writes `<repo>.check.json` next to the run's `<repo>.json`: HEAD before and after, the changed files
+(commits, staged, unstaged and untracked; tracked and non-ignored files only), insertions and
+deletions against the recorded HEAD (edits that were uncommitted before the run are included), and
+which changed paths are protected: workflow files, `.github/actions/`, `.github/dependabot.yml`,
+`.claude/settings*.json`, `.claude/hooks/`, `.mcp.json`, `LICENSE*`/`LICENCE*`/`COPYING*`,
+`migrations/` directories, `CODEOWNERS`, makefiles and `*.mk`, `.gitattributes`, `.gitmodules`,
+`.githooks/`, `CLAUDE.md` and `AGENTS.md` (matched ignoring case; the list is `PROTECTED_PATTERNS` in
+the script). Every git call of the check runs with fsmonitor and hooks disabled and bare-repo layouts
+refused. Filter drivers that you configured yourself may still run on paths that the repo's
+`.gitattributes` selects.
+
+**Warning: `--check-validate` runs the repo's code.** With it (on by default for the `validate`
+preset only, refused for the security presets) the script runs `make validate` in the repo after the
+run, with your user, an emptied environment (only `PATH` and `HOME` are kept), a time limit
+(`CHECK_VALIDATE_TIMEOUT`, default 600 seconds) and no sandbox. The full output goes to
+`<repo>.validate.log`; the evidence keeps the last 20 lines (at most 8 KB) and the exit code. The
+target is looked up in `GNUmakefile`, `makefile` or `Makefile`, like make does; targets that exist
+only in included files are not found. The security presets run no repo code: the check compares
+HEAD, the working tree and the list of ignored paths with their state before the run, and any
+change, git failure or non-git target fails it. A new ignored file or directory is caught, but
+new or edited files inside an ignored directory that existed before the run (for example
+`node_modules/` or `dist/`) are not.
+
+The summary table has an agent column (`OK` or `FAILED`) and a check column:
+
+- `PASSED`: validation passed, or a security run left the tree unchanged.
+- `FAILED`: validation failed or timed out, git failed, or a security run changed the tree.
+- `FLAGGED`: a protected path changed.
+- `UNVERIFIED`: files changed and no validation ran. Shown, not counted as a failure.
+- `SKIPPED`: nothing to check and nothing changed, or the target is not a git repo.
+- `ERROR`: the evidence file was unreadable or held an unknown value. Counted as a failure.
+
+The exit status is the number of failed runs, at most 255; a run failed when the agent failed or its
+check is `FAILED`, `FLAGGED` or `ERROR`.
 
 Repos: edit `config/repos.conf`. Credentials: set `GH_PAT` as Codespace secret.
 Setup lifecycle (`make setup_all` on create, `make setup_repos` on attach): see

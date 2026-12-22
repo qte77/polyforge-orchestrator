@@ -11,6 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/cc-parallel.sh`: an independent result check after each run. The script records each
+  repo's HEAD and `git status` before the run, then writes `<repo>.check.json` with the changed
+  files (tracked and non-ignored), insertions and deletions against the recorded HEAD (uncommitted
+  edits from before the run included) and the protected paths hit (`PROTECTED_PATTERNS`: workflows,
+  actions, settings, hooks, MCP config, license files, migrations, `CODEOWNERS`, makefiles,
+  git attributes and modules, `CLAUDE.md`, `AGENTS.md`, ignoring case). `--check-validate` also
+  runs `make validate` in the repo afterwards, with an emptied environment and a time limit
+  (`CHECK_VALIDATE_TIMEOUT`, 600 s); it is on by default for the `validate` preset only, refused
+  for the security presets, and it runs repo code without a sandbox. Output goes to
+  `<repo>.validate.log`. The security presets run no repo code and fail on any change to HEAD, the
+  working tree or the list of ignored paths (not inside ignored directories that already existed),
+  on a git failure and on a non-git target. All git calls of the
+  check disable fsmonitor and hooks and refuse bare layouts. The summary table gains a check column
+  (PASSED, FAILED, FLAGGED, UNVERIFIED, SKIPPED, ERROR); a run now also counts as failed when its
+  check is FAILED, FLAGGED or ERROR. UNVERIFIED (files changed, no validation ran) is shown but not
+  counted.
+
 ### Security
 
 - `scripts/cc-parallel.sh`: bare runs (security presets and `--bare`) export
