@@ -52,8 +52,11 @@ python3 scripts/merge_check.py OWNER/REPO PR REVIEWED_SHA  # dry-run merge gate 
 ```
 
 `merge_check.py` merges, approves and writes nothing. `REVIEWED_SHA` is the full 40-character SHA
-that was reviewed; pin the merge to it. Several PRs take one `OWNER/REPO PR SHA` triple each. It
-prints tab-separated rows (repo, pr, check, status, detail) and a verdict row per PR. `ready` needs:
+that was reviewed; pin the merge to it. Several PRs take one `OWNER/REPO PR SHA` triple each.
+`--retry-delay SECONDS` (default 2) sets the wait between reads while GitHub has not yet computed
+whether the PR is mergeable (3 retries at most). Exit codes: 0 every PR is `ready`, 1 at least one
+goes to the owner, 2 usage error. It prints tab-separated rows (repo, pr, check, status, detail)
+and a verdict row per PR. `ready` needs:
 the head unchanged and not in a fork, the PR open and not a draft, every check that the base branch
 requires green on that SHA, no other check failed or pending, no workflow run without jobs, the
 default branch as base, not behind it and mergeable, no protected path (the `PROTECTED_PATTERNS`
