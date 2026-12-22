@@ -75,8 +75,10 @@ run, with your user, an emptied environment (only `PATH` and `HOME` are kept), a
 `<repo>.validate.log`; the evidence keeps the last 20 lines (at most 8 KB) and the exit code. The
 target is looked up in `GNUmakefile`, `makefile` or `Makefile`, like make does; targets that exist
 only in included files are not found. The security presets run no repo code: the check compares
-HEAD, the working tree and the ignored files with their state before the run, and any change, git
-failure or non-git target fails it.
+HEAD, the working tree and the list of ignored paths with their state before the run, and any
+change, git failure or non-git target fails it. A new ignored file or directory is caught, but
+new or edited files inside an ignored directory that existed before the run (for example
+`node_modules/` or `dist/`) are not.
 
 The summary table has an agent column (`OK` or `FAILED`) and a check column:
 

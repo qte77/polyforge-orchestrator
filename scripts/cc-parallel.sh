@@ -31,8 +31,9 @@
 # --check-validate (on by default for the validate preset, refused for the security presets):
 # it runs repo code as your user with an emptied environment, a time limit and no sandbox.
 # Its output goes to <name>.validate.log; the evidence keeps the last lines. The security
-# presets run no repo code: the check compares HEAD, the working tree and the ignored files
-# with their state before the run, and any change, git failure or non-git target fails it.
+# presets run no repo code: the check compares HEAD, the working tree and the list of ignored
+# paths with their state before the run, and any change, git failure or non-git target fails it.
+# Inside an ignored directory that existed before the run, new and edited files are not seen.
 # The summary table shows the agent column (OK or FAILED, from the process exit) apart from
 # the check column:
 #   PASSED      validate passed, or a security run left the tree unchanged
@@ -576,7 +577,7 @@ run_check() {
       local vlog="${OUTPUT_DIR}/${name}.validate.log"
       validate_exit=0
       # Repo code runs here with the operator's user, an emptied environment and a time limit.
-      env -i PATH="$PATH" HOME="$HOME" timeout "$CHECK_VALIDATE_TIMEOUT" make validate >"$vlog" 2>&1 </dev/null || validate_exit=$?
+      env -i PATH="$PATH" HOME="$HOME" timeout -k 10 "$CHECK_VALIDATE_TIMEOUT" make validate >"$vlog" 2>&1 </dev/null || validate_exit=$?
       tail_file="${OUTPUT_DIR}/.${name}.tail"
       tail -n "$CHECK_TAIL_LINES" "$vlog" | tail -c "$CHECK_TAIL_BYTES" >"$tail_file"
     fi
@@ -599,15 +600,16 @@ run_check() {
     fi
   fi
 
-  local changed_json="[]" protected_json="[]"
-  if (( ${#changed_list[@]} > 0 )); then changed_json="$(printf '%s\0' "${changed_list[@]}" | json_list)"; fi
-  if (( ${#protected_list[@]} > 0 )); then protected_json="$(printf '%s\0' "${protected_list[@]}" | json_list)"; fi
+  local changed_file="${OUTPUT_DIR}/.${name}.changed" protected_file="${OUTPUT_DIR}/.${name}.protected"
+  echo "[]" >"$changed_file"; echo "[]" >"$protected_file"
+  if (( ${#changed_list[@]} > 0 )); then printf '%s\0' "${changed_list[@]}" | json_list >"$changed_file"; fi
+  if (( ${#protected_list[@]} > 0 )); then printf '%s\0' "${protected_list[@]}" | json_list >"$protected_file"; fi
   if [[ -z "$tail_file" ]]; then tail_file="${OUTPUT_DIR}/.${name}.tail"; : >"$tail_file"; fi
   jq -n \
     --arg repo "$repo" --arg name "$name" --arg preset "$preset" \
     --argjson agent_exit "$agent_exit" --argjson git "$after_git" \
     --arg head_before "$BEFORE_HEAD" --arg head_after "$after_head" \
-    --argjson changed "$changed_json" --argjson protected "$protected_json" \
+    --slurpfile changed "$changed_file" --slurpfile protected "$protected_file" \
     --argjson ins "$ins" --argjson del "$del" \
     --arg v_status "$validate_status" --arg v_reason "$validate_reason" \
     --argjson v_exit "$validate_exit" --rawfile v_tail "$tail_file" \
@@ -616,11 +618,11 @@ run_check() {
       agent_exit: $agent_exit, git: $git,
       head_before: (if $head_before == "" then null else $head_before end),
       head_after: (if $head_after == "" then null else $head_after end),
-      changed_files: $changed, insertions: $ins, deletions: $del, protected_paths: $protected,
+      changed_files: $changed[0], insertions: $ins, deletions: $del, protected_paths: $protected[0],
       validate: ({status: $v_status}
         + (if $v_status == "ran" then {exit_code: $v_exit, output_tail: $v_tail} else {reason: $v_reason} end)),
       check: $check, reason: (if $reason == "" then null else $reason end)}' > "$evidence"
-  rm -f "${OUTPUT_DIR}/.${name}.tail"
+  rm -f "${OUTPUT_DIR}/.${name}.tail" "$changed_file" "$protected_file"
 }
 
 # Track PIDs for wait

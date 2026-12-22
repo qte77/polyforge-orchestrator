@@ -45,9 +45,10 @@ STUB = textwrap.dedent("""\
             subprocess.run(git + ["add", "-A"], check=True)
             subprocess.run(git + ["commit", "-q", "-m", a[0]], check=True)
         elif op == "bulk":
+            stem = a[1] if len(a) > 1 else "f"
             for i in range(a[0]):
                 os.makedirs("d%d" % (i % 40), exist_ok=True)
-                open("d%d/f%d.txt" % (i % 40, i), "w").write("x\\n")
+                open("d%d/%s%d.txt" % (i % 40, stem, i), "w").write("x\\n")
         elif op == "mv":
             os.makedirs(os.path.dirname(a[1]) or ".", exist_ok=True)
             os.rename(a[0], a[1])
@@ -717,6 +718,15 @@ class CcParallelTest(unittest.TestCase):
         ev = self.evidence("repo0")
         self.assertEqual(sorted(ev["changed_files"]), sorted(names))
         self.assertEqual(ev["insertions"], 4002)
+
+    def test_file_list_larger_than_one_argument_reaches_the_evidence(self):
+        # One command-line argument is capped at 128 KB on Linux; 3000 names of about 60
+        # characters exceed it, so the lists must not reach jq as arguments.
+        repo = self.git_repo("repo0")
+        stem = "some_long_generated_file_name_number_"
+        r = self.run_script("do it", repo, actions={"repo0": [["bulk", 3000, stem]]})
+        self.assertEqual(self.check_column(r.stdout, "repo0"), ("OK", "UNVERIFIED"), r.stdout + r.stderr)
+        self.assertEqual(len(self.evidence("repo0")["changed_files"]), 3000)
 
     def test_huge_validate_output_is_capped(self):
         repo = self.git_repo("repo0", makefile="validate:\n\t@head -c 300000 /dev/zero | tr '\\0' x; echo\n")
