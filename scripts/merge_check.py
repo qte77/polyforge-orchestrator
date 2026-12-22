@@ -40,6 +40,7 @@ import sys
 import time
 import unicodedata
 import urllib.parse
+from datetime import datetime, timezone
 from pathlib import Path
 
 PATTERN_SOURCE = Path(__file__).resolve().parent / "cc-parallel.sh"
@@ -50,6 +51,9 @@ CLEAN_STATES = ("clean", "has_hooks")
 EXTRA_APPROVAL = "require_extra_approval_for_unattributed_changes"
 MERGEABLE_RETRIES = 3
 MAX_PAGES = 40
+PENDING_LIMIT_HOURS = 6
+CLOCK_SKEW_SECONDS = 300
+OWNER_ACTION = "owner: enable the app or re-run from the check's own service"
 CLOSING_RE = re.compile(
     r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b:?\s+"
     r"((?:[\w.-]+/[\w.-]+)?#\d+|https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+)", re.IGNORECASE)
@@ -140,6 +144,23 @@ def worst(states):
     """The status that decides for several reports under one name, and their words."""
     order = ("failed", "pending", "ok")
     return min((s for s, _ in states), key=order.index), ", ".join(sorted({str(w) for _, w in states}))
+
+
+def pending_age(entries):
+    """What to add to a pending row: the age of the oldest pending report, and what to do when it is old."""
+    now, ages = datetime.now(timezone.utc), []
+    for entry in entries:
+        stamp = entry.get("started_at") or entry.get("created_at")
+        try:
+            seconds = (now - datetime.fromisoformat(stamp.replace("Z", "+00:00"))).total_seconds()
+        except (AttributeError, TypeError, ValueError):
+            seconds = None
+        if seconds is None or seconds < -CLOCK_SKEW_SECONDS:
+            return f"age unknown; {OWNER_ACTION}"
+        ages.append(max(seconds, 0))
+    hours, minutes = divmod(int(max(ages)) // 60, 60)
+    old = f", over {PENDING_LIMIT_HOURS}h; {OWNER_ACTION}" if max(ages) > PENDING_LIMIT_HOURS * 3600 else ""
+    return f"pending for {hours}h {minutes}m{old}"
 
 
 class Gate:
@@ -262,10 +283,12 @@ class Gate:
             note = f" ({'; '.join(notes)})" if notes else ""
             if mine:
                 status, words = worst([check_state(e) for e in mine])
-                self.row("required-check", status, f"{context}: {words}{note}")
+                waiting = [e for e in mine if check_state(e)[0] == "pending"]
+                age = f"; {pending_age(waiting)}" if waiting else ""
+                self.row("required-check", status, f"{context}: {words}{note}{age}")
             else:
                 self.row("required-check", "absent", f"{context}: never reported on {self.sha}{note}; "
-                         "owner: enable the app or re-run from the check's own service")
+                         f"{OWNER_ACTION}")
         names = {context for context, _ in required}
         for entry in runs + statuses:
             if any(entry is used for used in counted):

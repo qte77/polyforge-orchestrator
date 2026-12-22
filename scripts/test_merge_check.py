@@ -13,6 +13,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -92,6 +93,15 @@ def pull_rule(approvals=0, extra=True):
 
 def run(name, conclusion="success", status="completed", app=900):
     return {"name": name, "status": status, "conclusion": conclusion, "app": {"id": app}}
+
+
+def ago(hours):
+    """A GitHub timestamp that many hours before the real clock; the gate takes no clock override."""
+    return (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def queued(**times):
+    return {**run("lint", None, "queued"), **times}
 
 
 def listing(key, *items):
@@ -279,6 +289,40 @@ class RequiredChecksTest(Base):
             routes = green()
             routes[RUNS] = listing("check_runs", check)
             self.assert_owner(routes, "required-check", status, "lint")
+
+    def pending_detail(self, routes):
+        p = self.assert_owner(routes, "required-check", "pending", "lint")
+        return next(r[4] for r in self.rows(p) if r[2] == "required-check")
+
+    def test_a_young_pending_check_shows_its_age(self):
+        for times in ({"started_at": ago(2)}, {"started_at": None, "created_at": ago(2)}):
+            routes = green()
+            routes[RUNS] = listing("check_runs", queued(**times))
+            detail = self.pending_detail(routes)
+            self.assertIn("pending for 2h", detail)
+            self.assertNotIn("enable the app or re-run", detail)
+
+    def test_an_old_pending_check_names_the_owner_action(self):
+        routes = green()
+        routes[RUNS] = listing("check_runs", queued(started_at=ago(7)))
+        detail = self.pending_detail(routes)
+        self.assertIn("pending for 7h", detail)
+        self.assertIn("over 6h; owner: enable the app or re-run", detail)
+
+    def test_the_oldest_pending_report_sets_the_age(self):
+        routes = green()
+        routes[RULES] = [pull_rule(), rsc("lint", app=None)]
+        routes[RUNS] = listing("check_runs", queued(started_at=ago(1)))
+        routes[STATUS] = listing("statuses", {"context": "lint", "state": "pending", "created_at": ago(9)})
+        self.assertIn("pending for 9h", self.pending_detail(routes))
+
+    def test_a_pending_check_of_unknown_age_names_the_owner_action(self):
+        for times in ({}, {"started_at": None}, {"started_at": "soon"}, {"started_at": 5},
+                      {"started_at": "2020-01-01T00:00:00"}, {"started_at": ago(-2)}):
+            with self.subTest(times=times):
+                routes = green()
+                routes[RUNS] = listing("check_runs", queued(**times), queued(started_at=ago(1)))
+                self.assertIn("age unknown; owner: enable the app or re-run", self.pending_detail(routes))
 
     def test_neutral_and_skipped_count_as_green(self):
         for conclusion in ("neutral", "skipped"):
