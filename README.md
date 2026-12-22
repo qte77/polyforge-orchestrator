@@ -29,6 +29,8 @@ devcontainer or vscode workspace.
   repo, `uses:` refs not pinned to a full commit SHA, a default workflow token
   that isn't read-only, and required checks from `config/actions-policy.json`
   missing on the default branch
+- A read-only merge gate (`scripts/merge_check.py`): a dry-run verdict per PR,
+  ready for the owner's merge or back to the owner with the reasons
 
 <details>
   <summary>Workspace preview — multi-repo IDE layout with parallel terminals</summary>
@@ -46,7 +48,20 @@ devcontainer or vscode workspace.
 ./scripts/cc-status.sh
 ./scripts/estate-status.sh --scope public       # GitHub-side estate sweep; private|all also available
 python3 scripts/actions_policy.py               # Actions policy drift, public repos (exit 1 = findings)
+python3 scripts/merge_check.py OWNER/REPO PR REVIEWED_SHA  # dry-run merge gate (exit 1 = owner)
 ```
+
+`merge_check.py` merges, approves and writes nothing. `REVIEWED_SHA` is the full 40-character SHA
+that was reviewed; pin the merge to it. Several PRs take one `OWNER/REPO PR SHA` triple each. It
+prints tab-separated rows (repo, pr, check, status, detail) and a verdict row per PR. `ready` needs:
+the head unchanged, the PR open and not a draft, every check that the base branch requires green on
+that SHA, no other check failed or pending, no workflow run without jobs, the default branch as base,
+not behind it and mergeable, no protected path (the `PROTECTED_PATTERNS` list of `cc-parallel.sh`),
+no ruleset bypass, and no extra approval for unattributed changes. Issues the merge would close are
+listed; a negated keyword (which still closes) sends the PR to the owner. Anything it cannot read is
+`not-checked` and also goes to the owner; in particular GitHub returns a ruleset's bypass list only
+to a token with write access to the ruleset. Classic branch protection is not read. The review itself
+is not checked: that is the job of the reviewer who hands over the SHA. Part of #106.
 
 `cc-parallel.sh` needs Claude Code v2.1.259 or later (every run passes
 `--permission-prompts none`). The security presets (and `--bare`) run in bare mode: the repo's

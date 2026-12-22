@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/merge_check.py`: a read-only, dry-run merge gate (part of #106). Per PR it answers
+  `ready` (with the reviewed SHA to pin the merge to) or `owner` (with the reasons): head moved,
+  required checks of the base branch absent, pending or failed, other checks not green, workflow runs
+  without jobs, a non-default base, behind, not mergeable, protected paths (the list in
+  `cc-parallel.sh`), ruleset bypass, extra approval for unattributed changes and negated closing
+  keywords. Anything unreadable goes to the owner.
 - `scripts/cc-parallel.sh`: an independent result check after each run. The script records each
   repo's HEAD and `git status` before the run, then writes `<repo>.check.json` with the changed
   files (tracked and non-ignored), insertions and deletions against the recorded HEAD (uncommitted
