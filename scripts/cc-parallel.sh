@@ -104,6 +104,12 @@ PROTECTED_PATTERNS=(
   '*/makefile'
   '*/GNUmakefile'
   '*.mk'
+  '*/scripts/merge_check.py'
+  '*/scripts/test_merge_check.py'
+  '*/scripts/cc-parallel.sh'
+  '*/scripts/test_cc_parallel.py'
+  '*/scripts/actions_policy.py'
+  '*/config/actions-policy.json'
 )
 CHECK_TAIL_LINES=20
 CHECK_TAIL_BYTES=8192

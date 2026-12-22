@@ -458,6 +458,14 @@ class ProtectedPathsTest(Base):
             routes[FILES] = [entry]
             self.assert_owner(routes, "protected-paths", "protected")
 
+    def test_the_gates_own_files_are_protected(self):
+        for path in ("scripts/merge_check.py", "scripts/test_merge_check.py", "scripts/cc-parallel.sh",
+                     "scripts/test_cc_parallel.py", "scripts/actions_policy.py", "config/actions-policy.json"):
+            with self.subTest(path=path):
+                routes = green()
+                routes[FILES] = [{"filename": path, "status": "modified"}]
+                self.assert_owner(routes, "protected-paths", "protected", path)
+
     def test_file_count_that_differs_from_the_pr(self):
         routes = green()
         routes[PR] = pr_body(changed_files=2)
