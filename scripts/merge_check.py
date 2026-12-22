@@ -5,11 +5,14 @@ commented on or written.
 
 Checks, per PR:
 - head, state: the head SHA is the reviewed SHA given on the command line; the PR is open, not draft.
-- required-check: every context that rules/branches/<base> requires reported green on that SHA,
-  as a check run or commit status. success, neutral and skipped count as green. absent, pending and
-  failed are kept apart. No required status checks rule is not-checked.
-- other-check, workflow-runs: a check that is not required is failed or pending, or a workflow run
-  on the SHA has zero jobs.
+- fork, author: the head is in the base repository, not a fork. The PR author is listed.
+- required-check: every context that rules/branches/<base> requires reported green on that SHA.
+  A rule that names an app is met by that app's check runs only; without one, a commit status counts
+  too. success, neutral and skipped count as green. absent, pending and failed are kept apart. A
+  pending row shows its age; past PENDING_LIMIT_HOURS, or with no readable time, it names the owner
+  action. No required status checks rule is not-checked.
+- other-check, workflow-runs: a check run or status that no required check counted is failed or
+  pending, or a workflow run on the SHA has zero jobs.
 - base, behind, mergeable: the base is the default branch, the SHA is not behind it (compare API),
   and GitHub reports it mergeable and clean.
 - protected-paths: no changed file (old or new name) matches PROTECTED_PATTERNS in cc-parallel.sh.
@@ -19,7 +22,8 @@ Checks, per PR:
   least one approval is required, and the author or a commit author is not a known user).
 - closes: issues the merge would close. Listed for a human; only a negated keyword ("does not
   close #N", which still closes) sends the PR to the owner.
-- recheck: head and base did not move while the gate ran.
+- recheck: the head SHA, base branch, base SHA and the base tip that compare reports did not move
+  while the gate ran.
 
 Usage: merge_check.py [--retry-delay SECONDS] OWNER/REPO PR SHA [OWNER/REPO PR SHA ...]
 SHA is the full 40-character hex SHA that was reviewed; pin the merge to it
