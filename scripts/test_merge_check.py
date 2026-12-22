@@ -379,6 +379,11 @@ class RulesetTest(Base):
             routes[RULESET] = self.ruleset(**over)
             self.assert_owner(routes, "bypass", "bypass", word)
 
+    def test_a_response_for_another_ruleset_is_not_checked(self):
+        routes = green()
+        routes[RULESET] = self.ruleset(id=99)
+        self.assert_owner(routes, "bypass", "not-checked", "another ruleset")
+
     def test_every_ruleset_of_the_base_branch_is_read(self):
         routes = green()
         routes[RULES] = [pull_rule(), rsc("lint", ruleset=12)]
@@ -418,7 +423,7 @@ class ClosingTest(Base):
             self.assertIn(ref, listed)
 
     def test_a_negated_keyword_still_closes_and_goes_to_owner(self):
-        for body in ("This does not close #9.", "It doesn't fix #9", "Never resolves #9"):
+        for body in ("This does not close #9.", "It doesn't fix #9", "Never resolves #9", "We cannot close #9"):
             routes = green()
             routes[PR] = pr_body(body=body)
             self.assert_owner(routes, "closes", "negated", "#9")

@@ -53,7 +53,7 @@ MAX_PAGES = 40
 CLOSING_RE = re.compile(
     r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b:?\s+"
     r"((?:[\w.-]+/[\w.-]+)?#\d+|https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+)", re.IGNORECASE)
-NEGATION_RE = re.compile(r"(?:\b(?:not|never|no)\b|n['’]t\b)(?:\W+\w+){0,3}\W*$", re.IGNORECASE)
+NEGATION_RE = re.compile(r"(?:\b(?:not|cannot|never|no)\b|n['’]t\b)(?:\W+\w+){0,3}\W*$", re.IGNORECASE)
 
 
 class Unreadable(Exception):
