@@ -226,23 +226,35 @@ class Gate:
         if not required:
             self.row("required-check", "not-checked",
                      f"no required status checks rule for {self.base}; classic branch protection is not read")
+        counted = []
         for context, app in sorted(required, key=str):
             named = [r for r in runs if r["name"] == context]
+            posted = [s for s in statuses if s["context"] == context]
+            # A rule that names an app is met by that app's check runs only: a status carries no app.
             mine = [r for r in named if app is None or r["app"]["id"] == app]
-            mine += [s for s in statuses if s["context"] == context]
+            mine += posted if app is None else []
+            counted += mine
+            notes = []
+            if app is not None and any(r["app"]["id"] != app for r in named):
+                notes.append("a check run of that name is from another app")
+            if app is not None and posted:
+                notes.append("a commit status of that name does not count, the rule names an app")
+            note = f" ({'; '.join(notes)})" if notes else ""
             if mine:
                 status, words = worst([check_state(e) for e in mine])
-                self.row("required-check", status, f"{context}: {words}")
+                self.row("required-check", status, f"{context}: {words}{note}")
             else:
-                note = " (a check run of that name is from another app)" if named else ""
                 self.row("required-check", "absent", f"{context}: never reported on {self.sha}{note}; "
                          "owner: enable the app or re-run from the check's own service")
         names = {context for context, _ in required}
-        others = [(r["name"], check_state(r)) for r in runs if r["name"] not in names]
-        others += [(s["context"], check_state(s)) for s in statuses if s["context"] not in names]
-        for name, (status, word) in others:
+        for entry in runs + statuses:
+            if any(entry is used for used in counted):
+                continue
+            name = entry["name"] if "name" in entry else entry["context"]
+            status, word = check_state(entry)
             if status != "ok":
-                self.row("other-check", status, f"{name} (not required): {word}")
+                why = "does not count for the required check" if name in names else "not required"
+                self.row("other-check", status, f"{name} ({why}): {word}")
 
     def bypass(self, rules):
         ids = sorted({r["ruleset_id"] for r in rules})

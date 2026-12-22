@@ -69,10 +69,14 @@ def pr_body(**over):
     return pr
 
 
-def rsc(*checks, ruleset=11):
+def rsc(*checks, ruleset=11, app=900):
+    pin = {} if app is None else {"integration_id": app}
     return {"type": "required_status_checks", "ruleset_id": ruleset,
-            "parameters": {"required_status_checks": [
-                {"context": c, "integration_id": 900} for c in checks]}}
+            "parameters": {"required_status_checks": [{"context": c, **pin} for c in checks]}}
+
+
+def statuses(*pairs):
+    return listing("statuses", *[{"context": c, "state": s} for c, s in pairs])
 
 
 def pull_rule(approvals=0, extra=True):
@@ -240,8 +244,9 @@ class RequiredChecksTest(Base):
             routes[RUNS] = listing("check_runs", run("lint", conclusion))
             self.assert_ready(routes)
 
-    def test_commit_status_counts(self):
+    def test_commit_status_counts_when_the_rule_names_no_app(self):
         routes = green()
+        routes[RULES] = [pull_rule(), rsc("lint", app=None)]
         routes[RUNS] = listing("check_runs")
         routes[STATUS] = listing("statuses", {"context": "lint", "state": "success"})
         self.assert_ready(routes)
@@ -253,6 +258,47 @@ class RequiredChecksTest(Base):
         routes = green()
         routes[RUNS] = listing("check_runs", run("lint", app=901))
         self.assert_owner(routes, "required-check", "absent", "another app")
+
+    def test_commit_status_does_not_satisfy_an_app_pinned_rule(self):
+        routes = green()
+        routes[RUNS] = listing("check_runs")
+        routes[STATUS] = statuses(("lint", "success"))
+        self.assert_owner(routes, "required-check", "absent", "commit status of that name does not count")
+        routes[RUNS] = listing("check_runs", run("lint"))
+        p = self.assert_ready(routes)
+        self.assertIn("commit status of that name does not count", p.stdout)
+
+    def test_a_failed_report_of_the_name_that_does_not_count_still_goes_to_owner(self):
+        for route, value in ((STATUS, statuses(("lint", "failure"))),
+                             (RUNS, listing("check_runs", run("lint"), run("lint", "failure", app=901)))):
+            routes = green()
+            routes[route] = value
+            self.assert_owner(routes, "other-check", "failed", "lint")
+
+    def test_two_reports_under_one_required_name_take_the_worst(self):
+        routes = green()
+        routes[RULES] = [pull_rule(), rsc("lint", app=None)]
+        for state, status in (("failure", "failed"), ("pending", "pending")):
+            routes[STATUS] = statuses(("lint", state))
+            self.assert_owner(routes, "required-check", status, "lint")
+        routes = green()
+        for second, status in ((run("lint", "failure"), "failed"), (run("lint", None, "queued"), "pending")):
+            for pair in ((run("lint"), second), (second, run("lint"))):
+                routes[RUNS] = listing("check_runs", *pair)
+                self.assert_owner(routes, "required-check", status, "lint")
+        routes[RUNS] = listing("check_runs", run("lint", None, "queued"), run("lint", "failure"))
+        self.assert_owner(routes, "required-check", "failed", "lint")
+
+    def test_stale_and_timed_out_are_failures(self):
+        for conclusion in ("stale", "timed_out"):
+            routes = green()
+            routes[RUNS] = listing("check_runs", run("lint", conclusion))
+            self.assert_owner(routes, "required-check", "failed", conclusion)
+
+    def test_failed_commit_status_that_is_not_required(self):
+        routes = green()
+        routes[STATUS] = statuses(("extra", "failure"))
+        self.assert_owner(routes, "other-check", "failed", "extra")
 
     def test_check_runs_are_paged(self):
         routes = green()
