@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `package-lock.json`: the dev-only `minimatch` (pulled in by `markdownlint-cli`) moves from 11.0.8 to
+  11.0.10 for GHSA-3924-r96c-gp9w (Dependabot alert 19, low). The `package.json` override still reads
+  `^11.0.8` (#130).
 - `scripts/cc-parallel.sh`: bare runs (security presets and `--bare`) export
   `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` so `ANTHROPIC_API_KEY` is removed from the Bash tool's
   environment (env-vars docs; effect with `--bare` untested). The bypassPermissions guard no longer
