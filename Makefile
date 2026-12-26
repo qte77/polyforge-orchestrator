@@ -1,5 +1,6 @@
 .SILENT:
 .ONESHELL:
+.SHELLFLAGS := -ec
 SHELL := /bin/bash
 .PHONY: \
 	help setup_all setup_repos setup_dotfiles setup_uv setup_vscode setup_gh_auth setup_claude_home \
@@ -47,7 +48,7 @@ setup_claude_home:  ## Symlink ~/.claude to persisted /workspaces/.claude-files 
 
 setup_gh_auth:  ## Configure gh as git credential helper + durable GPG signing config
 	$(_src_colors)
-	if command -v gh > /dev/null 2>&1; then gh auth setup-git; \
+	if command -v gh > /dev/null 2>&1; then gh auth setup-git || warn "gh not authenticated. skipping auth."; \
 	else warn "gh cli not installed. skipping auth."; fi
 	git config --global commit.gpgsign true
 	git config --global gpg.format openpgp
