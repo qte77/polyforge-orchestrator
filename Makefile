@@ -74,7 +74,8 @@ setup_claude_sandbox:  ## Install sandbox deps (bubblewrap, socat) for Linux/WSL
 	$(_src_colors)
 	info "Installing sandbox dependencies ..."
 	if command -v apt-get > /dev/null; then
-		sudo apt-get update -qq && sudo apt-get install -y bubblewrap socat
+		sudo apt-get update -qq
+		sudo apt-get install -y bubblewrap socat
 	elif command -v dnf > /dev/null; then
 		sudo dnf install -y bubblewrap socat
 	else
