@@ -71,6 +71,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Makefile`: recipes run with `.SHELLFLAGS := -ec`. Under `.ONESHELL` make checked only a recipe's last
+  command, so an earlier failure went unnoticed; now the first failing command stops the recipe
+  (qte77/qte77#262). `setup_gh_auth` keeps going when gh is installed but not logged in (`gh auth
+  setup-git` exits 1 then): it warns and still writes the two signing settings, as before.
+  `setup_claude_sandbox` runs `apt-get update` and `apt-get install` as separate lines, so a
+  failed update stops the recipe too
 - `scripts/cc-parallel.sh` follow-ups from the #120 review (#121):
   - `--help` and `-h` print the usage and exit 0.
   - `--output-dir` and `--preset` without a value print the `needs a value` message instead of
