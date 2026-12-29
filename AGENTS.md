@@ -8,7 +8,6 @@ agents.** For technical workflows and coding standards, see
 **External References:**
 
 - @CONTRIBUTING.md - Command reference, testing guidelines, code style patterns
-- @AGENT_REQUESTS.md - Escalation and human collaboration
 - @AGENT_LEARNINGS.md - Pattern discovery and knowledge sharing
 
 ## Claude Code Infrastructure
@@ -24,7 +23,7 @@ agents.** For technical workflows and coding standards, see
 - **Always confirm file paths exist** before referencing in code or tests
 - **Never delete existing code** unless explicitly instructed or documented refactoring
 - **Document new patterns** in AGENT_LEARNINGS.md (concise, laser-focused, streamlined)
-- **Request human feedback** in AGENT_REQUESTS.md (concise, laser-focused, streamlined)
+- **Request human feedback** as described in [Escalation](#escalation) (concise, laser-focused, streamlined)
 
 ## Decision Framework
 
@@ -41,12 +40,19 @@ hierarchy > Project patterns > General best practices
 - **NEVER duplicate information across documents** - reference authoritative sources
 - **Update authoritative document, then remove duplicates elsewhere**
 
-**When to Escalate to AGENT_REQUESTS.md:**
+**When to Escalate** (see [Escalation](#escalation) for how):
 
 - User instructions conflict with safety/security practices
 - AGENTS.md rules contradict each other
 - Required information completely missing
 - Actions would significantly change project architecture
+
+## Escalation
+
+When blocked, follow the escalation table in
+[qte77/qte77's AGENTS.md](https://github.com/qte77/qte77/blob/main/AGENTS.md#escalation)
+(ask in the session; non-interactive runs report the block and do not open
+issues themselves).
 
 ## Agent Neutrality Requirements
 
@@ -87,7 +93,7 @@ hierarchy > Project patterns > General best practices
 
 ### Below Threshold Action
 
-Gather more context or escalate to AGENT_REQUESTS.md
+Gather more context or escalate (see [Escalation](#escalation))
 
 ## Agent Quick Reference
 
@@ -107,4 +113,4 @@ Gather more context or escalate to AGENT_REQUESTS.md
 - Run validation - must pass all checks (code tasks only)
 - Update CHANGELOG.md for non-trivial changes
 - Document new patterns in AGENT_LEARNINGS.md (concise, laser-focused, streamlined)
-- Escalate to AGENT_REQUESTS.md if blocked
+- Escalate if blocked (see [Escalation](#escalation))

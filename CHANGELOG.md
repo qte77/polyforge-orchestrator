@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `AGENT_REQUESTS.md`: escalation now goes through GitHub Issues, as the escalation
+  table in qte77/qte77's `AGENTS.md` describes
 - `make setup_repos` no longer falls back to the `onCreateCommand` and `postCreateCommand` of a
   repo's `.devcontainer/devcontainer.json`: every managed repo now has a `make setup` target. A repo
   without one gets a warning and is skipped. New `scripts/test_setup_repos.py` covers the recipe
