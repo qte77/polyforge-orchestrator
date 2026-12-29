@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `.github/workflows/contact-data.yaml`: CI fails when a new commit holds an email address or
+  phone number, in its author, message or added lines
 - `scripts/merge_check.py`: a read-only, dry-run merge gate (part of #106). Per PR it answers
   `ready` (with the reviewed SHA to pin the merge to) or `owner` (with the reasons): head moved
   or in a fork, base moved during the run, required checks of the base branch absent, pending or failed, other checks not green, workflow runs
