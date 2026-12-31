@@ -56,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `.claude/settings.json` no longer sets `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`:
+  with the user-level `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000` it made
+  compaction fire at about 100K tokens
 - `docs/pat-scoping.md`: new "Least-privilege setup" section that owns the token setup: keep the
   Codespaces token and declare extra repos in `customizations.codespaces.repositories`, no
   `GH_TOKEN` mapping, replace the broad stored `gh` login, fine-grained PAT limits, read-only workflow
