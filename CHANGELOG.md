@@ -56,9 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `.claude/settings.json` no longer sets `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`:
-  with the user-level `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000` it made
-  compaction fire at about 100K tokens
 - `docs/pat-scoping.md`: new "Least-privilege setup" section that owns the token setup: keep the
   Codespaces token and declare extra repos in `customizations.codespaces.repositories`, no
   `GH_TOKEN` mapping, replace the broad stored `gh` login, fine-grained PAT limits, read-only workflow
@@ -265,8 +262,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Devcontainer Node feature pinned to `"version": "24"` (was the feature default, `lts`), so the dev environment matches the Node 24 estate target.
 
-- Claude Code `.claude/settings.json` sets `BASH_MAX_OUTPUT_LENGTH` to `15000` and
-  `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` to `50` ([docs](https://code.claude.com/docs/en/env-vars))
+- Claude Code `.claude/settings.json` sets `BASH_MAX_OUTPUT_LENGTH` to `15000`
+  ([docs](https://code.claude.com/docs/en/env-vars))
 - `docs/context-hygiene.md`, `docs/subagent-dispatch.md`: replaced their `--preset contribute` /
   `--mode triage` references with a one-line note that the preset isn't implemented yet.
 - `scripts/load-workspace-repos.sh`, `config/repos.conf`, `docs/subagent-dispatch.md`: dropped the
